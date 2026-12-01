@@ -87,12 +87,109 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // other out. A second launch (Finder, login item, an update racing a relaunch)
         // hands over to the copy that's already running. Command-line calls are exempt.
         // This runs before BudsManager's deferred start, so the extra copy never opens a channel.
-        if !Self.isCommandLineCall, let other = NSRunningApplication
+        guard let other = NSRunningApplication
             .runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "")
-            .first(where: { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier && !$0.isTerminated }) {
-            connectionLog.info("another copy is running (pid \(other.processIdentifier)); handing over")
-            other.activate()
-            exit(0)
+            .first(where: { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier && !$0.isTerminated })
+        else { return }
+        if Self.isCommandLineCall {
+            // Opening a second control channel would kick the running app off the
+            // earbuds, so pass the command to it instead.
+            forwardToRunningCopy()
+        }
+        connectionLog.info("another copy is running (pid \(other.processIdentifier)); handing over")
+        other.activate()
+        exit(0)
+    }
+
+    /// Command-line calls while the app is running: settings go to the running copy
+    /// as distributed notifications, and battery levels come from the saved history.
+    private func forwardToRunningCopy() -> Never {
+        let args = CommandLine.arguments
+        let center = DistributedNotificationCenter.default()
+        func value(after flag: String) -> String? {
+            guard let index = args.firstIndex(of: flag), index + 1 < args.count else { return nil }
+            return args[index + 1].lowercased()
+        }
+        if let mode = value(after: "--anc") {
+            guard let target = Self.ancMode(from: mode) else {
+                print("Unknown mode \(mode). Use off, transparency, anc or adaptive.")
+                exit(1)
+            }
+            // A menu bar app is never the active app, so ask for immediate delivery;
+            // otherwise macOS holds the notification until the app is activated.
+            center.postNotificationName(.init("com.unifiedbuds.setANC"), object: nil,
+                                        userInfo: ["mode": Self.ipcName(for: target)], deliverImmediately: true)
+            print("Set ANC mode to \(target.rawValue)")
+        }
+        if let state = value(after: "--gaming") {
+            let enabled = ["on", "true", "1", "enable"].contains(state)
+            center.postNotificationName(.init("com.unifiedbuds.setGaming"), object: nil,
+                                        userInfo: ["enabled": enabled ? "on" : "off"], deliverImmediately: true)
+            print("Gaming mode set to \(enabled)")
+        }
+        if args.contains("--battery") {
+            if let device = DeviceHistory.load().first {
+                let levels = [("L", device.left), ("R", device.right), ("Case", device.caseBattery), ("Battery", device.combined)]
+                    .compactMap { label, value in value.map { "\(label): \($0)%" } }
+                print("\(device.name): \(levels.isEmpty ? "no battery reported yet" : levels.joined(separator: "  "))")
+            } else {
+                print("No supported earbuds connected")
+            }
+        }
+        if args.contains("--diagnostics") {
+            print(manager.exportBluetoothDebugInfo())
+        }
+        if args.contains("--help") || args.contains("-h") {
+            print(Self.helpText)
+        }
+        exit(0)
+    }
+
+    private static let helpText = """
+    UniBuds CLI & Apple Shortcuts Helper
+    Usage:
+      UniBuds [options]
+
+    Options:
+      --anc <off|transparency|anc|adaptive>   Set active noise cancellation mode
+      --gaming <on|off>                       Toggle gaming/low-latency mode
+      --battery                               Print current earbud battery levels
+      --diagnostics                           Print Bluetooth debug report
+      --help, -h                              Show this help message
+    """
+
+    private static func ancMode(from name: String) -> ANCMode? {
+        switch name {
+        case "off": return .off
+        case "transparency", "ambient": return .transparency
+        case "anc", "cancellation", "on": return .noiseCancellation
+        case "adaptive", "smart": return .adaptive
+        default: return nil
+        }
+    }
+
+    private static func ipcName(for mode: ANCMode) -> String {
+        switch mode {
+        case .off: return "off"
+        case .transparency: return "transparency"
+        case .noiseCancellation: return "anc"
+        case .adaptive: return "adaptive"
+        }
+    }
+
+    /// Runs `action` once the selected earbuds' control channel is open, or gives up after 10 s.
+    private func whenConnected(_ action: @escaping () -> Void, deadline: Date = Date().addingTimeInterval(10)) {
+        if manager.selected?.connection == .connected {
+            action()
+            // Give the write a moment to leave before the process exits.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { exit(0) }
+        } else if Date() > deadline {
+            print("No supported earbuds connected")
+            exit(1)
+        } else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+                self?.whenConnected(action, deadline: deadline)
+            }
         }
     }
 
@@ -166,46 +263,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func handleCLIArguments() {
         let args = CommandLine.arguments
         if args.contains("--help") || args.contains("-h") {
-            print("""
-            UniBuds CLI & Apple Shortcuts Helper
-            Usage:
-              UniBuds [options]
-
-            Options:
-              --anc <off|transparency|anc|adaptive>   Set active noise cancellation mode
-              --gaming <on|off>                       Toggle gaming/low-latency mode
-              --battery                               Print current earbud battery levels
-              --diagnostics                           Print Bluetooth debug report
-              --help, -h                              Show this help message
-            """)
+            print(Self.helpText)
             exit(0)
         }
 
+        // The app isn't running: this process connects to the earbuds itself, which
+        // takes a moment, so wait for the control channel instead of a fixed delay.
         if let ancIdx = args.firstIndex(of: "--anc"), ancIdx + 1 < args.count {
-            let modeStr = args[ancIdx + 1].lowercased()
-            let targetMode: ANCMode?
-            switch modeStr {
-            case "off": targetMode = .off
-            case "transparency", "ambient": targetMode = .transparency
-            case "anc", "cancellation", "on": targetMode = .noiseCancellation
-            case "adaptive", "smart": targetMode = .adaptive
-            default: targetMode = nil
+            guard let targetMode = Self.ancMode(from: args[ancIdx + 1].lowercased()) else {
+                print("Unknown mode \(args[ancIdx + 1]). Use off, transparency, anc or adaptive.")
+                exit(1)
             }
-            if let targetMode = targetMode {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
-                    self?.manager.setANCMode(targetMode)
-                    print("Set ANC mode to \(targetMode.rawValue)")
-                    exit(0)
-                }
+            whenConnected { [weak self] in
+                self?.manager.setANCMode(targetMode)
+                print("Set ANC mode to \(targetMode.rawValue)")
             }
         }
 
         if let gamingIdx = args.firstIndex(of: "--gaming"), gamingIdx + 1 < args.count {
             let enabled = ["on", "true", "1", "enable"].contains(args[gamingIdx + 1].lowercased())
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            whenConnected { [weak self] in
                 self?.manager.setGamingMode(enabled)
                 print("Gaming mode set to \(enabled)")
-                exit(0)
             }
         }
 
@@ -240,14 +319,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ) { [weak self] notif in
             guard let modeStr = notif.userInfo?["mode"] as? String else { return }
             Task { @MainActor [weak self] in
-                switch modeStr.lowercased() {
-                case "off": self?.manager.setANCMode(.off)
-                case "transparency": self?.manager.setANCMode(.transparency)
-                case "anc": self?.manager.setANCMode(.noiseCancellation)
-                case "adaptive": self?.manager.setANCMode(.adaptive)
-                default: break
-                }
+                if let mode = Self.ancMode(from: modeStr.lowercased()) { self?.manager.setANCMode(mode) }
             }
+        }
+        DistributedNotificationCenter.default().addObserver(
+            forName: NSNotification.Name("com.unifiedbuds.setGaming"),
+            object: nil,
+            queue: .main
+        ) { [weak self] notif in
+            guard let state = notif.userInfo?["enabled"] as? String else { return }
+            Task { @MainActor [weak self] in self?.manager.setGamingMode(state == "on") }
         }
     }
 

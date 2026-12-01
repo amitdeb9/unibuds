@@ -63,6 +63,9 @@ final class BudsManager: NSObject, ObservableObject {
     private var pollTimer: Timer?
     private var batteryTimer: Timer?
     private var connectNotification: IOBluetoothUserNotification?
+    /// Keeps App Nap from throttling the poll timer and Bluetooth callbacks while the
+    /// menu bar panel is closed; otherwise new links can go unnoticed for many seconds.
+    private var activity: NSObjectProtocol?
     /// Per-device link-down notifications, so a disconnect shows up at once instead of on the next poll.
     private var disconnectNotifications: [String: IOBluetoothUserNotification] = [:]
     /// Connect attempts per address; a page that fails while the buds wake up is retried once.
@@ -89,6 +92,10 @@ final class BudsManager: NSObject, ObservableObject {
 
     private func start() {
         guard pollTimer == nil else { return }
+        activity = ProcessInfo.processInfo.beginActivity(
+            options: [.userInitiatedAllowingIdleSystemSleep],
+            reason: "Watching for earbuds connecting and disconnecting"
+        )
         BudRinger.shared.onAutoStop = { [weak self] in
             guard let self, let device = self.selected else { return }
             if device.isRingingLeft { self.ringBud(left: true, start: false) }
@@ -119,7 +126,12 @@ final class BudsManager: NSObject, ObservableObject {
         ) { [weak self] _ in
             connectionLog.info("Mac woke from sleep — scheduling Bluetooth auto-reconnect")
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
-                Task { @MainActor in self?.refreshConnectedDevices() }
+                Task { @MainActor in
+                    self?.refreshConnectedDevices()
+                    // A channel that died during sleep only shows when something is sent;
+                    // ask for battery now so it's rebuilt in seconds, not at the next poll.
+                    self?.drivers.values.filter { $0.state.connection == .connected }.forEach { $0.requestBattery() }
+                }
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 6.0) {
                 Task { @MainActor in self?.refreshConnectedDevices() }
@@ -266,10 +278,14 @@ final class BudsManager: NSObject, ObservableObject {
     /// Opens the Bluetooth link to a paired device; macOS then brings up audio.
     /// Buds that were just disconnected, or are still waking up in the case, often
     /// miss the first page, so failed or silent attempts are retried a few times.
-    func connectDevice(address: String) {
+    func connectDevice(address: String, handOver: Bool = true) {
         guard IOBluetoothDevice(addressString: address) != nil,
               pendingAddresses.insert(address).inserted else { return }
         connectAttempts[address] = 0
+        guard handOver else {
+            attemptConnect(address)
+            return
+        }
         // The Mac plays to one pair at a time, and paging new buds while another pair
         // is streaming often times out. Hand over the way AirPods do: drop the other
         // buds first, then page.
@@ -288,7 +304,8 @@ final class BudsManager: NSObject, ObservableObject {
         let stillUp = others.contains { IOBluetoothDevice(addressString: $0)?.isConnected() == true }
         guard stillUp, Date() < deadline else {
             if reset {
-                connectDevice(address: address)
+                // Reconnecting the same buds: leave any other connected pair alone.
+                connectDevice(address: address, handOver: false)
             } else {
                 attemptConnect(address)
             }
