@@ -83,6 +83,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     override init() {
         super.init()
         Self.shared = self
+        // Earbuds accept a single control connection, so two running copies lock each
+        // other out. A second launch (Finder, login item, an update racing a relaunch)
+        // hands over to the copy that's already running. Command-line calls are exempt.
+        // This runs before BudsManager's deferred start, so the extra copy never opens a channel.
+        if !Self.isCommandLineCall, let other = NSRunningApplication
+            .runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "")
+            .first(where: { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier && !$0.isTerminated }) {
+            connectionLog.info("another copy is running (pid \(other.processIdentifier)); handing over")
+            other.activate()
+            exit(0)
+        }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        // Release the control channels, or macOS can keep them reserved for this
+        // process after it exits and the next launch is refused.
+        manager.closeAllChannels()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -139,7 +156,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return true
     }
 
-    private var isCLIInvocation: Bool {
+    private var isCLIInvocation: Bool { Self.isCommandLineCall }
+
+    private static var isCommandLineCall: Bool {
         let args = CommandLine.arguments
         return args.contains("--anc") || args.contains("--battery") || args.contains("--gaming") || args.contains("--diagnostics") || args.contains("--help") || args.contains("-h")
     }

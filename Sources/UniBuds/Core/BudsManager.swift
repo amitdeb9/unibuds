@@ -168,10 +168,23 @@ final class BudsManager: NSObject, ObservableObject {
             let (last, count) = lastChannelRetry[address] ?? (.distantPast, 0)
             guard Date().timeIntervalSince(last) >= min(5 * pow(2, Double(count)), 60) else { continue }
             lastChannelRetry[address] = (Date(), count + 1)
-            connectionLog.info("reopening control channel for \(driver.state.name, privacy: .public), try \(count + 1)")
+            // Refused twice in a row with the link up: macOS can keep the channel reserved
+            // for a process that already quit, and only a fresh link clears that. A
+            // reconnect takes under a second, and the channel opens right after.
+            let name = driver.state.name
+            if count >= 1, canResetLink(address) {
+                connectionLog.info("control channel refused again for \(name, privacy: .public); resetting link")
+                reconnectLink(named: name, restoreAudio: isAudioOutput(name))
+                continue
+            }
+            connectionLog.info("reopening control channel for \(name, privacy: .public), try \(count + 1)")
             driver.disconnect()
             driver.connect()
         }
+    }
+
+    func closeAllChannels() {
+        drivers.values.forEach { $0.disconnect() }
     }
 
     func refreshSelected() {
@@ -271,14 +284,18 @@ final class BudsManager: NSObject, ObservableObject {
         connectWhenLinksDown(others, then: address, deadline: Date().addingTimeInterval(3))
     }
 
-    private func connectWhenLinksDown(_ others: [String], then address: String, deadline: Date) {
+    private func connectWhenLinksDown(_ others: [String], then address: String, deadline: Date, reset: Bool = false) {
         let stillUp = others.contains { IOBluetoothDevice(addressString: $0)?.isConnected() == true }
         guard stillUp, Date() < deadline else {
-            attemptConnect(address)
+            if reset {
+                connectDevice(address: address)
+            } else {
+                attemptConnect(address)
+            }
             return
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
-            self?.connectWhenLinksDown(others, then: address, deadline: deadline)
+            self?.connectWhenLinksDown(others, then: address, deadline: deadline, reset: reset)
         }
     }
 
@@ -360,18 +377,31 @@ final class BudsManager: NSObject, ObservableObject {
     /// Drops and re-opens the link of the named buds when their audio stream is stuck,
     /// then routes sound back to them. At most once a minute per device, so a pair
     /// that keeps failing can't loop.
-    func reconnectLink(named name: String) {
+    func reconnectLink(named name: String, restoreAudio: Bool = true) {
         guard let index = devices.firstIndex(where: { $0.name == name }),
               let device = IOBluetoothDevice(addressString: order[index]) else { return }
         let address = order[index]
-        if let last = lastLinkReset[address], Date().timeIntervalSince(last) < 60 { return }
+        guard canResetLink(address) else { return }
         lastLinkReset[address] = Date()
-        connectionLog.error("audio stream stuck on \(name, privacy: .public); reconnecting")
+        connectionLog.error("resetting link to \(name, privacy: .public)")
         device.closeConnection()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
-            self?.connectDevice(address: address)
+        // Re-page as soon as the link is down rather than after a fixed wait.
+        connectWhenLinksDown([address], then: address, deadline: Date().addingTimeInterval(3), reset: true)
+        if restoreAudio {
             AppDelegate.shared?.audio.selectWhenAvailable(named: name, deadline: Date().addingTimeInterval(25))
         }
+    }
+
+    /// At most one link reset per device every two minutes, so buds that keep
+    /// refusing (held by a phone, for example) can't be bounced in a loop.
+    private func canResetLink(_ address: String) -> Bool {
+        guard let last = lastLinkReset[address] else { return true }
+        return Date().timeIntervalSince(last) > 120
+    }
+
+    private func isAudioOutput(_ name: String) -> Bool {
+        guard let audio = AppDelegate.shared?.audio, let device = audio.device(named: name) else { return false }
+        return audio.defaultDeviceID == device.id
     }
 
     /// Removes a disconnected device from the history list (it stays paired in macOS).

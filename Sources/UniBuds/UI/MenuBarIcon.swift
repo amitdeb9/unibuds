@@ -33,9 +33,11 @@ enum MenuBarIcon {
     private static let glyphWidth: CGFloat = 18
     /// Transparency adds sound waves on both sides.
     private static let wavesWidth: CGFloat = 28
+    /// Noise cancellation puts headphones over the glyph.
+    private static let headphonesWidth: CGFloat = 21
 
     static func image(for status: Status, style: MenuBarIconStyle = .appLogo) -> NSImage {
-        let width = status == .transparency ? wavesWidth : glyphWidth
+        let width = status == .transparency ? wavesWidth : status == .ancOn ? headphonesWidth : glyphWidth
         let image = NSImage(size: NSSize(width: width, height: height), flipped: false) { _ in
             guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
             ctx.setAlpha(status == .disconnected ? 0.45 : 1)
@@ -44,18 +46,22 @@ enum MenuBarIcon {
             ctx.setStrokeColor(NSColor.black.cgColor)
             ctx.setLineCap(.round)
             let centerX = width / 2
-            switch style {
-            case .appLogo: drawLogo(ctx, centerX: centerX)
-            case .earbuds: drawEarbudsSymbol(centerX: centerX)
-            case .neckband: drawNeckbandSymbol(centerX: centerX)
-            case .headphones: drawHeadphonesSymbol(centerX: centerX)
-            case .waveform: drawWaveformSymbol(centerX: centerX)
+            if status == .ancOn {
+                // The glyph shrinks to sit inside the headphones.
+                ctx.saveGState()
+                ctx.translateBy(x: centerX, y: 2.2)
+                ctx.scaleBy(x: 0.6, y: 0.6)
+                ctx.translateBy(x: -centerX, y: 0)
+                drawGlyph(ctx, style: style, centerX: centerX)
+                ctx.restoreGState()
+            } else {
+                drawGlyph(ctx, style: style, centerX: centerX)
             }
             switch status {
             case .transparency:
                 drawWaves(ctx, centerX: centerX)
             case .ancOn:
-                drawBadge(ctx, centerX: centerX) { drawShield(ctx, center: $0) }
+                drawHeadphonesOverlay(ctx, centerX: centerX)
             case .adaptive:
                 drawBadge(ctx, centerX: centerX) { drawLetterA(ctx, center: $0) }
             case .off:
@@ -77,6 +83,16 @@ enum MenuBarIcon {
     }
 
     // MARK: Base glyphs
+
+    private static func drawGlyph(_ ctx: CGContext, style: MenuBarIconStyle, centerX: CGFloat) {
+        switch style {
+        case .appLogo: drawLogo(ctx, centerX: centerX)
+        case .earbuds: drawEarbudsSymbol(centerX: centerX)
+        case .neckband: drawNeckbandSymbol(centerX: centerX)
+        case .headphones: drawHeadphonesSymbol(centerX: centerX)
+        case .waveform: drawWaveformSymbol(centerX: centerX)
+        }
+    }
 
     private static func pill(_ ctx: CGContext, centerX: CGFloat, top: CGFloat, bottom: CGFloat, width: CGFloat) {
         let rect = CGRect(x: centerX - width / 2, y: bottom, width: width, height: top - bottom)
@@ -168,6 +184,21 @@ enum MenuBarIcon {
         }
     }
 
+    /// Headphones worn over the glyph: a headband arching over the top and an ear
+    /// cup on each side, for active noise cancellation.
+    private static func drawHeadphonesOverlay(_ ctx: CGContext, centerX: CGFloat) {
+        let bandCenter = CGPoint(x: centerX, y: 8.4)
+        let bandRadius: CGFloat = 8.4
+        ctx.setLineWidth(1.6)
+        ctx.addArc(center: bandCenter, radius: bandRadius, startAngle: 0.08 * .pi, endAngle: 0.92 * .pi, clockwise: false)
+        ctx.strokePath()
+        for side in [CGFloat(-1), 1] {
+            let cup = CGRect(x: centerX + side * bandRadius - 1.9, y: 3.2, width: 3.8, height: 7.6)
+            ctx.addPath(CGPath(roundedRect: cup, cornerWidth: 1.9, cornerHeight: 1.9, transform: nil))
+            ctx.fillPath()
+        }
+    }
+
     /// A lightning bolt over the bars, with a gap cut around it so it stays legible.
     private static func drawBolt(_ ctx: CGContext, centerX: CGFloat) {
         let points: [(CGFloat, CGFloat)] = [(1.3, 14.9), (-2.8, 8.4), (-0.35, 8.4), (-1.5, 3.7), (2.7, 10), (0.2, 10)]
@@ -212,12 +243,6 @@ enum MenuBarIcon {
         ctx.move(to: CGPoint(x: center.x - 1, y: center.y - 0.5))
         ctx.addLine(to: CGPoint(x: center.x + 1, y: center.y - 0.5))
         ctx.strokePath()
-    }
-
-    private static func drawShield(_ ctx: CGContext, center: CGPoint) {
-        // Subtle solid circle in badge for active noise cancellation
-        ctx.addEllipse(in: CGRect(x: center.x - 1.8, y: center.y - 1.8, width: 3.6, height: 3.6))
-        ctx.fillPath()
     }
 
     private static func drawSlashCircle(_ ctx: CGContext, center: CGPoint) {

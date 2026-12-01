@@ -36,7 +36,7 @@ final class RFCOMMTransport: NSObject, IOBluetoothRFCOMMChannelDelegate {
     /// Right after the Bluetooth link comes up the buds can refuse a channel for
     /// a moment, so failed opens are retried quickly instead of waiting up front.
     private var openAttempts = 0
-    private static let maxOpenAttempts = 6
+    private static let maxOpenAttempts = 4
     private static let retryDelay: TimeInterval = 0.3
     /// An open that hasn't completed by then is abandoned and retried; reopening
     /// right after a close can otherwise hang with no callback at all. A healthy open
