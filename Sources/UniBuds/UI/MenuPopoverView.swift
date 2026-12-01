@@ -83,7 +83,7 @@ struct MenuPopoverView: View {
                 emptyState
             }
 
-            if !manager.history.isEmpty || !mouse.mice.isEmpty {
+            if !manager.otherDevices.isEmpty || !mouse.mice.isEmpty {
                 Divider().opacity(0.3)
                 DeviceHistoryList()
             }
@@ -177,7 +177,7 @@ struct DeviceHeader: View {
 
             Spacer()
 
-            HeaderActionPill()
+            HeaderActionPill(showsDisconnect: device.connection != .disconnected)
         }
         .padding(.horizontal, 2)
         .padding(.top, 2)
@@ -209,9 +209,28 @@ struct DeviceHeader: View {
 /// Elegant capsule containing Reconnect and Settings actions
 private struct HeaderActionPill: View {
     @EnvironmentObject private var manager: BudsManager
+    var showsDisconnect = false
 
     var body: some View {
         HStack(spacing: 4) {
+            if showsDisconnect {
+                Button {
+                    manager.disconnectCurrent()
+                } label: {
+                    Image(systemName: "power")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 22, height: 22)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Disconnect")
+
+                Divider()
+                    .frame(height: 12)
+                    .opacity(0.3)
+            }
+
             Button {
                 manager.reconnectSelected()
             } label: {
@@ -566,7 +585,7 @@ struct DeviceHistoryList: View {
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 2)
 
-            ForEach(manager.history) { device in
+            ForEach(manager.otherDevices) { device in
                 DeviceRow(device: device,
                           connected: manager.isConnected(device.address),
                           pending: manager.pendingAddresses.contains(device.address))

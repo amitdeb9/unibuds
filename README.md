@@ -17,10 +17,6 @@ Works with QCY, Nothing, CMF, realme, OPPO, OnePlus, Samsung, Sony, Soundcore, X
 [![License: MIT](https://img.shields.io/github/license/amitdeb9/unibuds?color=2f6fed)](LICENSE)
 [![Stars](https://img.shields.io/github/stars/amitdeb9/unibuds?style=flat&color=2f6fed)](https://github.com/amitdeb9/unibuds/stargazers)
 
-<br>
-
-<img src="docs/menu-bar.png" alt="UniBuds menu bar panel showing battery, sound output, noise control and equalizer" width="380">
-
 </div>
 
 ## Features

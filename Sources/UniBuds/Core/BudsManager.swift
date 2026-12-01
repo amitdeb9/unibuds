@@ -74,6 +74,23 @@ final class BudsManager: NSObject, ObservableObject {
     private var lastChannelRetry: [String: (Date, Int)] = [:]
     private var connectingSince: [String: Date] = [:]
 
+    /// Address of the earbuds the panel's header shows.
+    var currentAddress: String? {
+        guard !order.isEmpty else { return nil }
+        if let address = selectedAddress, order.contains(address) { return address }
+        return order.first
+    }
+
+    /// Known earbuds other than the ones in the header.
+    var otherDevices: [KnownDevice] {
+        history.filter { $0.address != currentAddress }
+    }
+
+    func disconnectCurrent() {
+        guard let address = currentAddress else { return }
+        disconnectDevice(address: address)
+    }
+
     var selected: DeviceState? {
         guard let address = selectedAddress, let index = order.firstIndex(of: address),
               index < devices.count else { return devices.first }
@@ -284,6 +301,7 @@ final class BudsManager: NSObject, ObservableObject {
     func disconnectDevice(address: String) {
         BudRinger.shared.stopAll()
         guard let device = IOBluetoothDevice(addressString: address) else { return }
+        connectionLog.info("disconnect \(address, privacy: .public) requested")
         pendingAddresses.insert(address)
         device.closeConnection()
         // deviceDisconnected normally clears this sooner; this is the fallback.
@@ -350,12 +368,27 @@ final class BudsManager: NSObject, ObservableObject {
         connectAttempts[address] = attempt
         let status = device.openConnection(self)
         connectionLog.info("connect \(address, privacy: .public) attempt \(attempt): open returned \(status)")
+        if status == kIOReturnSuccess { watchForLink(address, attempt: attempt, deadline: Date().addingTimeInterval(8)) }
         // No callback comes when the open is refused outright, and sometimes none comes at all.
         let delay = status == kIOReturnSuccess ? Self.connectWatchdog : 1
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
             guard let self, self.connectAttempts[address] == attempt else { return }
             connectionLog.info("connect \(address, privacy: .public) attempt \(attempt): no answer")
             self.retryConnect(address)
+        }
+    }
+
+    /// macOS reports a finished page about half a second after the radio link is
+    /// actually up. Watch the link directly so the control channel starts right away.
+    private func watchForLink(_ address: String, attempt: Int, deadline: Date) {
+        guard connectAttempts[address] == attempt, Date() < deadline else { return }
+        if drivers[address] == nil, IOBluetoothDevice(addressString: address)?.isConnected() == true {
+            connectionLog.info("link up for \(address, privacy: .public) (seen directly)")
+            refreshConnectedDevices()
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+            self?.watchForLink(address, attempt: attempt, deadline: deadline)
         }
     }
 

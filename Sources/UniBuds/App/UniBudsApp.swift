@@ -131,6 +131,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                         userInfo: nil, deliverImmediately: true)
             print("Reconnecting")
         }
+        for (flag, name) in [("--connect", "connect"), ("--disconnect", "disconnect")] {
+            if let device = value(after: flag) {
+                center.postNotificationName(.init("com.unifiedbuds.\(name)"), object: nil,
+                                            userInfo: ["device": device], deliverImmediately: true)
+                print("\(name == "connect" ? "Connecting" : "Disconnecting") \(device)")
+            }
+        }
         if let state = value(after: "--gaming") {
             let enabled = ["on", "true", "1", "enable"].contains(state)
             center.postNotificationName(.init("com.unifiedbuds.setGaming"), object: nil,
@@ -164,6 +171,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       --anc <off|transparency|anc|adaptive>   Set active noise cancellation mode
       --eq <preset>                           Set the equalizer, e.g. "bass boost"
       --reconnect                             Reopen the earbuds' control connection
+      --connect <name>                        Connect paired earbuds by name
+      --disconnect <name>                     Disconnect earbuds by name
       --gaming <on|off>                       Toggle gaming/low-latency mode
       --battery                               Print current earbud battery levels
       --diagnostics                           Print Bluetooth debug report
@@ -269,7 +278,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private static var isCommandLineCall: Bool {
         let args = CommandLine.arguments
-        return args.contains("--anc") || args.contains("--eq") || args.contains("--reconnect") || args.contains("--battery") || args.contains("--gaming") || args.contains("--diagnostics") || args.contains("--help") || args.contains("-h")
+        return args.contains("--anc") || args.contains("--eq") || args.contains("--reconnect") || args.contains("--connect") || args.contains("--disconnect") || args.contains("--battery") || args.contains("--gaming") || args.contains("--diagnostics") || args.contains("--help") || args.contains("-h")
     }
 
     private func handleCLIArguments() {
@@ -302,6 +311,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.manager.setEQ(preset)
                 print("Equalizer set to \(preset.name)")
             }
+        }
+
+        if args.contains("--connect") || args.contains("--disconnect") {
+            print("Open UniBuds first; --connect and --disconnect go through the running app.")
+            exit(1)
         }
 
         if args.contains("--reconnect") {
@@ -363,6 +377,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                       let preset = device.supportedEQPresets.first(where: { $0.name.lowercased() == name.lowercased() })
                 else { return }
                 self?.manager.setEQ(preset)
+            }
+        }
+        for name in ["connect", "disconnect"] {
+            DistributedNotificationCenter.default().addObserver(
+                forName: NSNotification.Name("com.unifiedbuds.\(name)"),
+                object: nil,
+                queue: .main
+            ) { [weak self] notif in
+                guard let query = (notif.userInfo?["device"] as? String)?.lowercased() else { return }
+                Task { @MainActor [weak self] in
+                    guard let manager = self?.manager,
+                          let device = manager.history.first(where: { $0.name.lowercased().contains(query) })
+                    else { return }
+                    if name == "connect" {
+                        manager.connectDevice(address: device.address)
+                    } else {
+                        manager.disconnectDevice(address: device.address)
+                    }
+                }
             }
         }
         DistributedNotificationCenter.default().addObserver(
