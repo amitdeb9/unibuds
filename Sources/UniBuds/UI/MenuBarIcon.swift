@@ -69,15 +69,14 @@ enum MenuBarIcon {
                 drawBadge(ctx, centerX: centerX) { drawShield(ctx, center: $0) }
             case .adaptive:
                 drawBadge(ctx, centerX: centerX) { drawLetterA(ctx, center: $0) }
-            case .off:
-                drawBadge(ctx, centerX: centerX) { drawSlashCircle(ctx, center: $0) }
             case .charging:
                 if style == .appLogo {
                     drawBolt(ctx, centerX: centerX)
                 } else {
                     drawBadge(ctx, centerX: centerX) { drawSmallBolt(ctx, center: $0) }
                 }
-            case .connected, .disconnected:
+            case .connected, .disconnected, .off:
+                // Noise control off is the plain glyph: nothing extra to show.
                 break
             }
             ctx.endTransparencyLayer()
@@ -260,13 +259,6 @@ enum MenuBarIcon {
         shield.closeSubpath()
         ctx.addPath(shield)
         ctx.fillPath()
-    }
-
-    private static func drawSlashCircle(_ ctx: CGContext, center: CGPoint) {
-        ctx.setLineWidth(1.1)
-        ctx.move(to: CGPoint(x: center.x - 1.5, y: center.y - 1.5))
-        ctx.addLine(to: CGPoint(x: center.x + 1.5, y: center.y + 1.5))
-        ctx.strokePath()
     }
 
     private static func drawSmallBolt(_ ctx: CGContext, center: CGPoint) {

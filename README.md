@@ -26,7 +26,7 @@ Works with QCY, Nothing, CMF, realme, OPPO, OnePlus, Samsung, Sony, Soundcore, X
 ## Features
 
 <p align="center">
-  <img src="docs/menu-bar-icons.png" alt="Menu bar icon states: connected, noise cancelling, transparency, adaptive, noise control off and charging" width="720">
+  <img src="docs/menu-bar-icons.png" alt="Menu bar icon states: connected, noise cancelling, transparency, adaptive and charging" width="600">
 </p>
 <p align="center"><sub>The menu bar icon shows your earbuds' mode at a glance. Earbuds, neckband, headphones and waveform styles are also available.</sub></p>
 
