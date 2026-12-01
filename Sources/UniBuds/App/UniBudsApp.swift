@@ -121,6 +121,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                         userInfo: ["mode": Self.ipcName(for: target)], deliverImmediately: true)
             print("Set ANC mode to \(target.rawValue)")
         }
+        if let name = value(after: "--eq") {
+            center.postNotificationName(.init("com.unifiedbuds.setEQ"), object: nil,
+                                        userInfo: ["preset": name], deliverImmediately: true)
+            print("Equalizer set to \(name)")
+        }
+        if args.contains("--reconnect") {
+            center.postNotificationName(.init("com.unifiedbuds.reconnect"), object: nil,
+                                        userInfo: nil, deliverImmediately: true)
+            print("Reconnecting")
+        }
         if let state = value(after: "--gaming") {
             let enabled = ["on", "true", "1", "enable"].contains(state)
             center.postNotificationName(.init("com.unifiedbuds.setGaming"), object: nil,
@@ -152,6 +162,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     Options:
       --anc <off|transparency|anc|adaptive>   Set active noise cancellation mode
+      --eq <preset>                           Set the equalizer, e.g. "bass boost"
+      --reconnect                             Reopen the earbuds' control connection
       --gaming <on|off>                       Toggle gaming/low-latency mode
       --battery                               Print current earbud battery levels
       --diagnostics                           Print Bluetooth debug report
@@ -257,7 +269,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private static var isCommandLineCall: Bool {
         let args = CommandLine.arguments
-        return args.contains("--anc") || args.contains("--battery") || args.contains("--gaming") || args.contains("--diagnostics") || args.contains("--help") || args.contains("-h")
+        return args.contains("--anc") || args.contains("--eq") || args.contains("--reconnect") || args.contains("--battery") || args.contains("--gaming") || args.contains("--diagnostics") || args.contains("--help") || args.contains("-h")
     }
 
     private func handleCLIArguments() {
@@ -278,6 +290,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.manager.setANCMode(targetMode)
                 print("Set ANC mode to \(targetMode.rawValue)")
             }
+        }
+
+        if let eqIdx = args.firstIndex(of: "--eq"), eqIdx + 1 < args.count {
+            let name = args[eqIdx + 1].lowercased()
+            whenConnected { [weak self] in
+                guard let preset = self?.manager.selected?.supportedEQPresets.first(where: { $0.name.lowercased() == name }) else {
+                    print("Unknown preset \(name)")
+                    return
+                }
+                self?.manager.setEQ(preset)
+                print("Equalizer set to \(preset.name)")
+            }
+        }
+
+        if args.contains("--reconnect") {
+            // Starting the app already opens a fresh connection.
+            print("UniBuds wasn't running; it connects when it starts.")
+            exit(0)
         }
 
         if let gamingIdx = args.firstIndex(of: "--gaming"), gamingIdx + 1 < args.count {
@@ -321,6 +351,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Task { @MainActor [weak self] in
                 if let mode = Self.ancMode(from: modeStr.lowercased()) { self?.manager.setANCMode(mode) }
             }
+        }
+        DistributedNotificationCenter.default().addObserver(
+            forName: NSNotification.Name("com.unifiedbuds.setEQ"),
+            object: nil,
+            queue: .main
+        ) { [weak self] notif in
+            guard let name = notif.userInfo?["preset"] as? String else { return }
+            Task { @MainActor [weak self] in
+                guard let device = self?.manager.selected,
+                      let preset = device.supportedEQPresets.first(where: { $0.name.lowercased() == name.lowercased() })
+                else { return }
+                self?.manager.setEQ(preset)
+            }
+        }
+        DistributedNotificationCenter.default().addObserver(
+            forName: NSNotification.Name("com.unifiedbuds.reconnect"),
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in self?.manager.reconnectSelected() }
         }
         DistributedNotificationCenter.default().addObserver(
             forName: NSNotification.Name("com.unifiedbuds.setGaming"),

@@ -72,6 +72,7 @@ final class BudsManager: NSObject, ObservableObject {
     private var connectAttempts: [String: Int] = [:]
     private var lastLinkReset: [String: Date] = [:]
     private var lastChannelRetry: [String: (Date, Int)] = [:]
+    private var connectingSince: [String: Date] = [:]
 
     var selected: DeviceState? {
         guard let address = selectedAddress, let index = order.firstIndex(of: address),
@@ -111,7 +112,7 @@ final class BudsManager: NSObject, ObservableObject {
             Task { @MainActor in self?.refreshConnectedDevices() }
         }
         // Some buds (JieLi QCY) never push battery changes, so poll.
-        batteryTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
+        batteryTimer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
             // Only connected drivers: sending on a closed channel would mark the device failed.
             Task { @MainActor in
                 self?.drivers.values.filter { $0.state.connection == .connected }.forEach { $0.requestBattery() }
@@ -170,11 +171,20 @@ final class BudsManager: NSObject, ObservableObject {
     private func reopenFailedChannels() {
         for (address, driver) in drivers {
             switch driver.state.connection {
-            case .failed, .disconnected: break
+            case .failed, .disconnected:
+                connectingSince[address] = nil
             case .connected:
                 lastChannelRetry[address] = nil
+                connectingSince[address] = nil
                 continue
-            case .connecting: continue
+            case .connecting:
+                // Every step under "connecting" has its own timeout, so this only
+                // catches something stuck that nothing else will retry.
+                let since = connectingSince[address] ?? Date()
+                connectingSince[address] = since
+                guard Date().timeIntervalSince(since) > 20 else { continue }
+                connectionLog.error("\(driver.state.name, privacy: .public) stuck connecting; restarting")
+                connectingSince[address] = nil
             }
             // Back off (5, 10, 20, 40, 60 s) in case the phone app is holding the channel.
             let (last, count) = lastChannelRetry[address] ?? (.distantPast, 0)
@@ -250,9 +260,17 @@ final class BudsManager: NSObject, ObservableObject {
         }
     }
 
+    /// Reopens the control channel. If the Bluetooth link itself is down, pages the
+    /// buds instead, which is what "reconnect" means to someone pressing the button.
     func reconnectSelected() {
-        guard let driver = selectedDriver else { return }
+        guard let address = selectedAddress ?? order.first, let driver = drivers[address] else { return }
+        guard IOBluetoothDevice(addressString: address)?.isConnected() == true else {
+            connectDevice(address: address)
+            return
+        }
+        lastChannelRetry[address] = nil
         driver.disconnect()
+        // The transport waits out the close before reopening.
         driver.connect()
     }
 

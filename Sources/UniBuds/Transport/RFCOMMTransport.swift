@@ -50,6 +50,14 @@ final class RFCOMMTransport: NSObject, IOBluetoothRFCOMMChannelDelegate {
     /// Set by open(), cleared by close(): late SDP or retry callbacks for a transport
     /// that was closed in the meantime must not open a channel nobody owns.
     private var isActive = false
+    /// Our own record of whether `channel` finished opening. IOBluetooth can hand back
+    /// the same channel object that is still closing from a moment ago, so its
+    /// isOpen() can't be trusted while a new open is pending.
+    private var channelOpen = false
+    /// Reopening right after a close tends to hang with no callback, so a new open
+    /// waits until this long after the last close.
+    private var lastClose = Date.distantPast
+    private static let reopenGap: TimeInterval = 0.5
 
     init(device: IOBluetoothDevice, serviceUUIDs: [UUID], fallbackChannel: BluetoothRFCOMMChannelID? = nil) {
         self.device = device
@@ -59,6 +67,14 @@ final class RFCOMMTransport: NSObject, IOBluetoothRFCOMMChannelDelegate {
 
     func open() {
         isActive = true
+        let sinceClose = Date().timeIntervalSince(lastClose)
+        if sinceClose < Self.reopenGap {
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.reopenGap - sinceClose) { [weak self] in
+                guard let self, self.isActive, self.channel == nil else { return }
+                self.open()
+            }
+            return
+        }
         guard let channelID = findChannelID() ?? (didRetrySDP ? fallbackChannel : nil) else {
             if didRetrySDP {
                 onClose?(TransportError.serviceNotFound)
@@ -78,8 +94,9 @@ final class RFCOMMTransport: NSObject, IOBluetoothRFCOMMChannelDelegate {
             return
         }
         channel = newChannel
+        channelOpen = false
         let timer = DispatchWorkItem { [weak self] in
-            guard let self, let pending = self.channel, !pending.isOpen() else { return }
+            guard let self, let pending = self.channel, pending === newChannel, !self.channelOpen else { return }
             connectionLog.info("rfcomm open timed out, attempt \(self.openAttempts)")
             pending.setDelegate(nil)
             pending.close()
@@ -91,6 +108,8 @@ final class RFCOMMTransport: NSObject, IOBluetoothRFCOMMChannelDelegate {
 
     private func retryOrFail(_ error: Error) {
         channel = nil
+        channelOpen = false
+        lastClose = Date()
         guard openAttempts < Self.maxOpenAttempts, device.isConnected() else {
             openAttempts = 0
             onClose?(error)
@@ -107,9 +126,11 @@ final class RFCOMMTransport: NSObject, IOBluetoothRFCOMMChannelDelegate {
         openTimer?.cancel()
         openAttempts = 0
         didRetrySDP = false
+        if channel != nil { lastClose = Date() }
         channel?.setDelegate(nil)
         channel?.close()
         channel = nil
+        channelOpen = false
     }
 
     func send(_ data: Data) throws {
@@ -150,8 +171,11 @@ final class RFCOMMTransport: NSObject, IOBluetoothRFCOMMChannelDelegate {
     // MARK: IOBluetoothRFCOMMChannelDelegate
 
     func rfcommChannelOpenComplete(_ rfcommChannel: IOBluetoothRFCOMMChannel!, status error: IOReturn) {
+        // A late callback from a channel this transport already gave up on.
+        guard rfcommChannel === channel else { return }
         openTimer?.cancel()
         if error == kIOReturnSuccess {
+            channelOpen = true
             connectionLog.info("rfcomm open after \(self.openAttempts) attempt(s)")
             openAttempts = 0
             onOpen?()
@@ -165,7 +189,10 @@ final class RFCOMMTransport: NSObject, IOBluetoothRFCOMMChannelDelegate {
     }
 
     func rfcommChannelClosed(_ rfcommChannel: IOBluetoothRFCOMMChannel!) {
+        guard rfcommChannel === channel else { return }
         channel = nil
+        channelOpen = false
+        lastClose = Date()
         onClose?(nil)
     }
 }

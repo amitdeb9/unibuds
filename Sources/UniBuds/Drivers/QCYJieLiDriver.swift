@@ -65,7 +65,7 @@ final class QCYJieLiDriver: EarbudDriver {
         (EQPreset(id: 0, name: "Default"), [0, 0, 0, 0, 0, 0, 0]),
         (EQPreset(id: 1, name: "Bass Boost"), [6, 8, 2, 0, 0, 0, 0]),
         (EQPreset(id: 7, name: "Extra Bass"), [9, 12, 4, 0, 0, -1, 0]),
-        (EQPreset(id: 2, name: "Treble Boost"), [0, 0, 0, 2, 5, 4, 5]),
+        (EQPreset(id: 2, name: "Treble Boost"), [-2, -2, 0, 3, 6, 6, 7]),
         (EQPreset(id: 3, name: "Vocal"), [-3, 0, 2, 4, 4, -1, -2]),
         (EQPreset(id: 4, name: "Rock"), [5, 6, -1, 2, 4, 2, 3]),
         (EQPreset(id: 5, name: "Pop"), [1, 4, 2, 3, 2, 1, 1]),
@@ -85,11 +85,12 @@ final class QCYJieLiDriver: EarbudDriver {
         for (i, offset) in offsets.enumerated() {
             curve.bands[i + 1].gain = max(-1200, min(1200, curve.bands[i + 1].gain + offset * 100))
         }
-        // Lower the master gain only by how far the loudest band now exceeds the
-        // factory curve's loudest band, so boosts stay audible without clipping.
+        // Lower the master gain by half of how far the loudest band now exceeds the
+        // factory curve's loudest band: the factory master already leaves -8.5 dB of
+        // headroom, and taking back the whole boost made presets barely audible.
         let factoryPeak = factoryCurve.bands.map(\.gain).max() ?? 0
         let peak = curve.bands.map(\.gain).max() ?? 0
-        curve.masterGain -= max(0, peak - factoryPeak)
+        curve.masterGain -= max(0, peak - factoryPeak) / 2
         return curve
     }
 
@@ -351,6 +352,9 @@ final class QCYJieLiDriver: EarbudDriver {
             } else if body.first == 0 {
                 // Successful reply: body is <status> <seq> <payload>.
                 handle(opcode: frame[4], payload: Array(body.dropFirst(2)), pushed: false)
+            } else {
+                let status = body.first.map { String(format: "%02X", $0) } ?? "?"
+                connectionLog.error("buds rejected opcode 0x\(String(format: "%02X", frame[4]), privacy: .public) with status \(status, privacy: .public)")
             }
         }
     }
