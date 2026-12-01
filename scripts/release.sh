@@ -11,7 +11,7 @@ ZIP="build/UniBuds-$VERSION.zip"
 # Versions before the rename (0.3.x) update from the first zip in the release and
 # expect UnifiedBuds.app inside it. Ship the same app under that folder name for
 # them; it renames itself to UniBuds.app on first launch.
-LEGACY_ZIP="build/UnifiedBuds.zip"
+LEGACY_ZIP="build/Legacy-UnifiedBuds.zip"
 
 if gh release view "$TAG" >/dev/null 2>&1; then
     echo "Release $TAG already exists. Bump the version in Resources/Info.plist." >&2
@@ -39,7 +39,8 @@ ditto -c -k --keepParent "$legacy/UnifiedBuds.app" "$LEGACY_ZIP"
 # The DMG keeps a fixed name so .../releases/latest/download/UniBuds.dmg always works.
 scripts/make-dmg.sh
 
-# The legacy zip goes up first so old updaters, which take the first zip, find it.
+# GitHub lists assets by name, and old updaters take the first zip: the "Legacy-"
+# prefix sorts it ahead of UniBuds-$VERSION.zip.
 gh release create "$TAG" "$LEGACY_ZIP" --target "$(git rev-parse HEAD)" --title "UniBuds $VERSION" --generate-notes
 gh release upload "$TAG" "$ZIP" build/UniBuds.dmg
 echo "Published $TAG"
