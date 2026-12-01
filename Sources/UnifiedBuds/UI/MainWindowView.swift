@@ -7,6 +7,7 @@ struct MainWindowView: View {
     enum Page: String, CaseIterable, Identifiable {
         case earbuds = "Earbuds"
         case devices = "Devices"
+        case mouse = "Mouse"
         case general = "General"
         case about = "About"
 
@@ -16,6 +17,7 @@ struct MainWindowView: View {
             switch self {
             case .earbuds: return "earbuds"
             case .devices: return "list.bullet"
+            case .mouse: return "computermouse"
             case .general: return "gearshape"
             case .about: return "info.circle"
             }
@@ -43,6 +45,7 @@ struct MainWindowView: View {
                 switch page ?? .earbuds {
                 case .earbuds: EarbudsPage()
                 case .devices: DevicesPage()
+                case .mouse: MousePage()
                 case .general: GeneralPage()
                 case .about: AboutPage()
                 }
@@ -409,6 +412,50 @@ private struct DevicesPage: View {
     }
 }
 
+// MARK: Mouse
+
+private struct MousePage: View {
+    @EnvironmentObject private var mouse: MouseManager
+
+    var body: some View {
+        Form {
+            Section("Bluetooth Mice") {
+                if mouse.mice.isEmpty {
+                    Text("No Bluetooth mouse is paired with this Mac.").foregroundStyle(.secondary)
+                }
+                ForEach(mouse.mice) { device in
+                    MouseRow(device: device, pending: mouse.pendingAddresses.contains(device.address))
+                        .padding(.vertical, 2)
+                }
+            }
+            Section {
+                MouseSpeedSlider(title: "Tracking", icon: "cursorarrow.motionlines",
+                                 value: mouse.trackingSpeed, range: MouseManager.trackingRange,
+                                 set: mouse.setTrackingSpeed)
+                MouseSpeedSlider(title: "Scrolling", icon: "scroll",
+                                 value: mouse.scrollSpeed, range: MouseManager.scrollRange,
+                                 set: mouse.setScrollSpeed)
+            } header: {
+                Text("Speed")
+            } footer: {
+                Text("Applies to every mouse, the same as System Settings › Mouse.")
+            }
+            Section {
+                Toggle("Swap left and right buttons", isOn: $mouse.swapButtons)
+                    .toggleStyle(.switch)
+            } header: {
+                Text("Buttons")
+            } footer: {
+                Text("For left-handed use: the right button clicks and the left button opens menus.")
+            }
+            Section("Battery") {
+                Toggle("Alert when a mouse drops to \(MouseManager.lowBatteryLevel)%", isOn: $mouse.lowBatteryAlerts)
+                    .toggleStyle(.switch)
+            }
+        }
+    }
+}
+
 // MARK: General
 
 private struct GeneralPage: View {
@@ -654,110 +701,22 @@ private struct AboutPage: View {
     private func checkForUpdates() {
         isCheckingUpdates = true
         updateStatus = "Checking GitHub for updates…"
-        let url = URL(string: "https://api.github.com/repos/amitdeb9/unifiedbuds-macos/releases/latest?t=\(Int(Date().timeIntervalSince1970))")!
-        var request = URLRequest(url: url)
-        request.setValue("application/vnd.github.v3+json", forHTTPHeaderField: "Accept")
-        request.cachePolicy = .reloadIgnoringLocalCacheData
-
-        URLSession.shared.dataTask(with: request) { data, _, error in
-            DispatchQueue.main.async {
-                self.isCheckingUpdates = false
-                let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.3.0"
-
-                var latestTag: String?
-                var downloadURL: URL?
-
-                if let data = data,
-                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                   let tagName = json["tag_name"] as? String {
-                    latestTag = tagName
-                    if let assets = json["assets"] as? [[String: Any]] {
-                        for asset in assets {
-                            if let name = asset["name"] as? String, name.hasSuffix(".zip"),
-                               let dlStr = asset["browser_download_url"] as? String,
-                               let dlUrl = URL(string: dlStr) {
-                                downloadURL = dlUrl
-                                break
-                            }
-                        }
-                    }
-                }
-
-                guard let tagName = latestTag else {
-                    self.updateStatus = "Could not check GitHub releases."
-                    return
-                }
-
-                let cleanLatest = tagName.trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
-                let isNewer = cleanLatest.compare(current, options: .numeric) == .orderedDescending
-
-                if isNewer {
-                    let zipURL = downloadURL ?? URL(string: "https://github.com/amitdeb9/unifiedbuds-macos/releases/download/\(tagName)/UnifiedBuds.zip")!
-                    self.updateStatus = "New version v\(cleanLatest) found! Starting auto-update…"
-                    self.performAutoUpdate(downloadURL: zipURL, newVersion: cleanLatest)
-                } else {
-                    self.updateStatus = "UnifiedBuds is up to date (v\(current))"
+        Updater.check { result in
+            isCheckingUpdates = false
+            switch result {
+            case .failure(let error):
+                updateStatus = error.localizedDescription
+            case .success(nil):
+                updateStatus = "UnifiedBuds is up to date (v\(Updater.currentVersion))"
+            case .success(let release?):
+                isDownloading = true
+                updateStatus = "Downloading v\(release.version)…"
+                Updater.install(release) { error in
+                    // Only returns on failure; on success the app quits and relaunches.
+                    isDownloading = false
+                    updateStatus = "Update failed: \(error.localizedDescription)"
                 }
             }
-        }.resume()
-    }
-
-    private func performAutoUpdate(downloadURL: URL, newVersion: String) {
-        isDownloading = true
-        updateStatus = "Downloading v\(newVersion)…"
-
-        URLSession.shared.downloadTask(with: downloadURL) { localURL, _, error in
-            DispatchQueue.main.async {
-                guard let localURL = localURL, error == nil else {
-                    self.isDownloading = false
-                    self.updateStatus = "Download failed: \(error?.localizedDescription ?? "Network error")"
-                    return
-                }
-
-                self.updateStatus = "Installing v\(newVersion) and relaunching…"
-
-                let pid = ProcessInfo.processInfo.processIdentifier
-                let destPath = "/Applications/UnifiedBuds.app"
-                let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-
-                do {
-                    try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
-                    let downloadedZip = tempDir.appendingPathComponent("UnifiedBuds.zip")
-                    try FileManager.default.copyItem(at: localURL, to: downloadedZip)
-
-                    let scriptContent = """
-                    #!/bin/bash
-                    while kill -0 \(pid) 2>/dev/null; do
-                        sleep 0.2
-                    done
-                    /usr/bin/ditto -x -k "\(downloadedZip.path)" "\(tempDir.path)"
-                    if [ -d "\(tempDir.path)/UnifiedBuds.app" ]; then
-                        rm -rf "\(destPath)"
-                        /usr/bin/ditto "\(tempDir.path)/UnifiedBuds.app" "\(destPath)"
-                        xattr -dr com.apple.quarantine "\(destPath)" 2>/dev/null || true
-                        open "\(destPath)"
-                    fi
-                    rm -rf "\(tempDir.path)"
-                    """
-
-                    let scriptPath = tempDir.appendingPathComponent("install_update.sh")
-                    try scriptContent.write(to: scriptPath, atomically: true, encoding: .utf8)
-
-                    var permissions = try FileManager.default.attributesOfItem(atPath: scriptPath.path)
-                    permissions[.posixPermissions] = 0o755
-                    try FileManager.default.setAttributes(permissions, ofItemAtPath: scriptPath.path)
-
-                    let process = Process()
-                    process.executableURL = URL(fileURLWithPath: "/bin/bash")
-                    process.arguments = [scriptPath.path]
-                    try process.run()
-
-                    NSApplication.shared.terminate(nil)
-                } catch {
-                    self.isDownloading = false
-                    self.updateStatus = "Update failed: \(error.localizedDescription)"
-                }
-            }
-        }.resume()
+        }
     }
 }

@@ -17,7 +17,7 @@ final class RFCOMMTransport: NSObject, IOBluetoothRFCOMMChannelDelegate {
             case .openFailed(let code):
                 return "Could not open control channel (0x\(String(UInt32(bitPattern: code), radix: 16)))."
             case .busy:
-                return "The earbuds' control channel is busy. Close the brand's phone app (it holds the only control connection), then press reload."
+                return "The earbuds refused the connection. Disconnect them from your phone, or put them in the case for 5 seconds, then press reload."
             case .notOpen:
                 return "Control channel is not open."
             }
@@ -36,11 +36,16 @@ final class RFCOMMTransport: NSObject, IOBluetoothRFCOMMChannelDelegate {
     /// Right after the Bluetooth link comes up the buds can refuse a channel for
     /// a moment, so failed opens are retried quickly instead of waiting up front.
     private var openAttempts = 0
-    private static let maxOpenAttempts = 12
-    private static let retryDelay: TimeInterval = 0.25
+    private static let maxOpenAttempts = 6
+    private static let retryDelay: TimeInterval = 0.3
     /// An open that hasn't completed by then is abandoned and retried; reopening
-    /// right after a close can otherwise hang with no callback at all.
-    private static let openTimeout: TimeInterval = 0.7
+    /// right after a close can otherwise hang with no callback at all. A healthy open
+    /// takes about 0.6 s, but right after the link comes up (while macOS is still
+    /// setting up encryption and audio) it can take a couple of seconds, so later
+    /// attempts wait longer instead of cutting off an open that was about to succeed.
+    private func openTimeout(attempt: Int) -> TimeInterval {
+        attempt == 1 ? 1.5 : 3
+    }
     private var openTimer: DispatchWorkItem?
     /// Set by open(), cleared by close(): late SDP or retry callbacks for a transport
     /// that was closed in the meantime must not open a channel nobody owns.
@@ -81,7 +86,7 @@ final class RFCOMMTransport: NSObject, IOBluetoothRFCOMMChannelDelegate {
             self.retryOrFail(TransportError.busy)
         }
         openTimer = timer
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.openTimeout, execute: timer)
+        DispatchQueue.main.asyncAfter(deadline: .now() + openTimeout(attempt: openAttempts), execute: timer)
     }
 
     private func retryOrFail(_ error: Error) {

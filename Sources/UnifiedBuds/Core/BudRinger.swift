@@ -146,6 +146,9 @@ final class BudRinger {
         self.rightPlayer = rp
     }
 
+    /// Called when ringing stops by itself after 30 s.
+    var onAutoStop: (() -> Void)?
+
     func ring(left: Bool, start: Bool, deviceName: String?) {
         if start {
             maximizeVolume()
@@ -158,6 +161,7 @@ final class BudRinger {
                     connectionLog.info("BudRinger engine started on default audio output")
                 } catch {
                     connectionLog.error("BudRinger engine start failed: \(error.localizedDescription)")
+                    restoreVolume()
                     return
                 }
             }
@@ -181,6 +185,8 @@ final class BudRinger {
             stopTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: false) { [weak self] _ in
                 Task { @MainActor in
                     self?.stopAll()
+                    // Also stops the buds' own chime and clears the Stop buttons.
+                    self?.onAutoStop?()
                 }
             }
         } else {

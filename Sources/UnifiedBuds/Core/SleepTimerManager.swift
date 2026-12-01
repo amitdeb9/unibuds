@@ -102,11 +102,22 @@ final class SleepTimerManager: ObservableObject {
     func pauseAllMedia() {
         // 1. Direct AppleScript targeting popular native/third-party macOS audio/video players
         let script = """
+        set paused to false
         if application "Music" is running then
-            tell application "Music" to pause
+            tell application "Music"
+                if player state is playing then
+                    pause
+                    set paused to true
+                end if
+            end tell
         end if
         if application "Spotify" is running then
-            tell application "Spotify" to pause
+            tell application "Spotify"
+                if player state is playing then
+                    pause
+                    set paused to true
+                end if
+            end tell
         end if
         if application "QuickTime Player" is running then
             tell application "QuickTime Player" to pause
@@ -117,11 +128,16 @@ final class SleepTimerManager: ObservableObject {
         if application "Podcasts" is running then
             tell application "Podcasts" to pause
         end if
+        return paused
         """
+        var pausedPlayer = false
         if let appleScript = NSAppleScript(source: script) {
             var errorInfo: NSDictionary?
-            appleScript.executeAndReturnError(&errorInfo)
+            pausedPlayer = appleScript.executeAndReturnError(&errorInfo).booleanValue
         }
+        // The media key toggles the Now Playing app, which would be the player just
+        // paused above, so it would start playing again.
+        guard !pausedPlayer else { return }
 
         // 2. Synthesize system-wide Media Play/Pause key event (NX_KEYTYPE_PLAY = 16)
         // This reliably pauses YouTube, Netflix, Twitch, etc. in Chrome, Safari, and other browsers

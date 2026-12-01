@@ -17,6 +17,9 @@ final class AudioOutput: ObservableObject {
     @Published private(set) var inputDevices: [Device] = []
 
     private let systemObject = AudioObjectID(kAudioObjectSystemObject)
+    /// Called with the device name when a Bluetooth output refuses to start streaming.
+    var onBluetoothStreamFailure: ((String) -> Void)?
+    private var pendingSelection: DispatchWorkItem?
 
     init() {
         refresh()
@@ -68,13 +71,77 @@ final class AudioOutput: ObservableObject {
 
     /// Makes `device` the output for both media and system sounds (alerts).
     func select(_ device: Device) {
+        pendingSelection?.cancel()
+        let bluetooth = Self.isBluetooth(device.id)
+        // Keep the Mac mic as input first, so macOS never flips the buds into
+        // headset (HFP) mode on the way; some buds go silent after that flip.
+        if bluetooth, Preferences.shared.preventHFPSwitch, let mic = builtInInputDevice,
+           Self.isBluetooth(defaultInputDeviceID) {
+            selectInput(mic)
+        }
         var id = device.id
         let size = UInt32(MemoryLayout<AudioDeviceID>.size)
         for selector in [kAudioHardwarePropertyDefaultOutputDevice, kAudioHardwarePropertyDefaultSystemOutputDevice] {
             var address = Self.address(selector)
-            AudioObjectSetPropertyData(systemObject, &address, 0, nil, size, &id)
+            let status = AudioObjectSetPropertyData(systemObject, &address, 0, nil, size, &id)
+            if status != noErr {
+                connectionLog.error("set output \(device.name, privacy: .public) failed: \(status)")
+            }
         }
         refresh()
+        if bluetooth { wakeStream(device) }
+    }
+
+    /// Selects the named output as soon as macOS publishes it; Bluetooth audio
+    /// usually appears a moment after the link comes up.
+    func selectWhenAvailable(named name: String, deadline: Date = Date().addingTimeInterval(10)) {
+        pendingSelection?.cancel()
+        refresh()
+        if let device = device(named: name) {
+            connectionLog.info("switching output to \(name, privacy: .public)")
+            select(device)
+            return
+        }
+        guard Date() < deadline else {
+            connectionLog.info("no audio device for \(name, privacy: .public) yet; leaving output alone")
+            return
+        }
+        let retry = DispatchWorkItem { [weak self] in self?.selectWhenAvailable(named: name, deadline: deadline) }
+        pendingSelection = retry
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: retry)
+    }
+
+    /// Plays a moment of silence so the buds start their audio stream right away.
+    /// After a long idle, cheap buds can sleep through the first real audio;
+    /// if the stream won't start at all, the owner gets to reconnect them.
+    private func wakeStream(_ device: Device) {
+        var procID: AudioDeviceIOProcID?
+        let created = AudioDeviceCreateIOProcIDWithBlock(&procID, device.id, nil) { _, _, _, output, _ in
+            let buffers = UnsafeMutableAudioBufferListPointer(output)
+            for buffer in buffers where buffer.mData != nil {
+                memset(buffer.mData, 0, Int(buffer.mDataByteSize))
+            }
+        }
+        guard created == noErr, let procID else {
+            connectionLog.error("wake \(device.name, privacy: .public): no IO proc (\(created))")
+            return
+        }
+        let started = AudioDeviceStart(device.id, procID)
+        connectionLog.info("wake \(device.name, privacy: .public): start returned \(started)")
+        if started != noErr {
+            AudioDeviceDestroyIOProcID(device.id, procID)
+            onBluetoothStreamFailure?(device.name)
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+            AudioDeviceStop(device.id, procID)
+            AudioDeviceDestroyIOProcID(device.id, procID)
+        }
+    }
+
+    private static func isBluetooth(_ id: AudioDeviceID) -> Bool {
+        let transport = transport(of: id)
+        return transport == kAudioDeviceTransportTypeBluetooth || transport == kAudioDeviceTransportTypeBluetoothLE
     }
 
     private func refresh() {

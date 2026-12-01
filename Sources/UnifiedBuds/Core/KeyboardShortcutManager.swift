@@ -16,8 +16,8 @@ final class KeyboardShortcutManager {
         self.manager = manager
         uninstall()
 
-        guard Preferences.shared.globalShortcutsEnabled else { return }
-
+        // Installed even while disabled: handleKeyEvent checks the setting on every
+        // key press, so turning shortcuts on in Settings works without a relaunch.
         // Global monitor for events when other applications are focused
         globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
             MainActor.assumeIsolated {

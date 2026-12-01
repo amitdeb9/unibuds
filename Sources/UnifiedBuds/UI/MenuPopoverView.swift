@@ -6,12 +6,11 @@ struct VisualEffectBackground: NSViewRepresentable {
     var material: NSVisualEffectView.Material = .popover
     var blendingMode: NSVisualEffectView.BlendingMode = .behindWindow
     var state: NSVisualEffectView.State = .active
+    var appearance: NSAppearance.Name?
 
     func makeNSView(context: Context) -> NSVisualEffectView {
         let view = NSVisualEffectView()
-        view.material = material
-        view.blendingMode = blendingMode
-        view.state = state
+        updateNSView(view, context: context)
         return view
     }
 
@@ -19,6 +18,28 @@ struct VisualEffectBackground: NSViewRepresentable {
         nsView.material = material
         nsView.blendingMode = blendingMode
         nsView.state = state
+        nsView.appearance = appearance.flatMap(NSAppearance.init(named:))
+    }
+}
+
+/// Deep blue glass behind the menu bar panel. The tint is drawn by the app rather
+/// than borrowed from the wallpaper, so the panel looks the same on every Mac.
+struct BlueGlassBackground: View {
+    var body: some View {
+        ZStack {
+            VisualEffectBackground(material: .hudWindow, blendingMode: .behindWindow, state: .active,
+                                   appearance: .vibrantDark)
+            LinearGradient(
+                colors: [
+                    Color(red: 0.15, green: 0.16, blue: 0.50),
+                    Color(red: 0.16, green: 0.25, blue: 0.60),
+                    Color(red: 0.13, green: 0.32, blue: 0.68),
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .opacity(0.85)
+        }
     }
 }
 
@@ -47,6 +68,7 @@ struct GlassCard<Content: View>: View {
 
 struct MenuPopoverView: View {
     @EnvironmentObject private var manager: BudsManager
+    @EnvironmentObject private var mouse: MouseManager
     @ObservedObject private var sleepTimer = SleepTimerManager.shared
 
     var body: some View {
@@ -61,7 +83,7 @@ struct MenuPopoverView: View {
                 emptyState
             }
 
-            if !manager.history.isEmpty {
+            if !manager.history.isEmpty || !mouse.mice.isEmpty {
                 Divider().opacity(0.3)
                 DeviceHistoryList()
             }
@@ -71,7 +93,8 @@ struct MenuPopoverView: View {
         }
         .padding(12)
         .frame(width: 310)
-        .background(VisualEffectBackground(material: .popover, blendingMode: .behindWindow, state: .active))
+        .background(BlueGlassBackground())
+        .environment(\.colorScheme, .dark)
         .modifier(NoFocusRing())
     }
 
@@ -502,9 +525,39 @@ private struct BatteryCell: View {
     }
 }
 
+/// Slow-to-fast slider that applies while dragging and saves on release.
+struct MouseSpeedSlider: View {
+    let title: String
+    let icon: String
+    let value: Double
+    let range: ClosedRange<Double>
+    let set: (_ value: Double, _ persist: Bool) -> Void
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: icon)
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .frame(width: 14)
+            Text(title).font(.caption).frame(width: 52, alignment: .leading)
+            Image(systemName: "tortoise.fill").font(.system(size: 9)).foregroundStyle(.secondary)
+            Slider(value: Binding(get: { value }, set: { set($0, false) }), in: range) { editing in
+                if !editing { set(value, true) }
+            }
+            .controlSize(.small)
+            Image(systemName: "hare.fill").font(.system(size: 9)).foregroundStyle(.secondary)
+            Text(String(format: "%.0f%%", (value - range.lowerBound) / (range.upperBound - range.lowerBound) * 100))
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .frame(width: 36, alignment: .trailing)
+        }
+    }
+}
+
 /// Every supported device seen on this Mac, with connect / disconnect.
 struct DeviceHistoryList: View {
     @EnvironmentObject private var manager: BudsManager
+    @EnvironmentObject private var mouse: MouseManager
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -518,7 +571,46 @@ struct DeviceHistoryList: View {
                           connected: manager.isConnected(device.address),
                           pending: manager.pendingAddresses.contains(device.address))
             }
+            ForEach(mouse.mice) { device in
+                MouseRow(device: device, pending: mouse.pendingAddresses.contains(device.address))
+            }
         }
+    }
+}
+
+/// A paired Bluetooth mouse with its battery and connect / disconnect.
+struct MouseRow: View {
+    @EnvironmentObject private var mouse: MouseManager
+    let device: BluetoothMouse
+    let pending: Bool
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "computermouse.fill")
+                .foregroundStyle(device.connected ? Color.accentColor : .secondary)
+                .frame(width: 18)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(device.name).font(.callout).lineLimit(1)
+                Text(subtitle).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer(minLength: 4)
+            if pending {
+                ProgressView().controlSize(.small)
+            } else if device.connected {
+                Button("Disconnect") { mouse.disconnect(device) }
+                    .controlSize(.small)
+            } else {
+                Button("Connect") { mouse.connect(device) }
+                    .controlSize(.small)
+            }
+        }
+        .padding(.vertical, 2)
+    }
+
+    private var subtitle: String {
+        if pending && !device.connected { return "Move or click the mouse to wake it" }
+        guard device.connected else { return "Not connected" }
+        return device.battery.map { "Connected · Battery \($0)%" } ?? "Connected"
     }
 }
 

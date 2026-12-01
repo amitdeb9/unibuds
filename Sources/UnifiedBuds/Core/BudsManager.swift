@@ -63,6 +63,12 @@ final class BudsManager: NSObject, ObservableObject {
     private var pollTimer: Timer?
     private var batteryTimer: Timer?
     private var connectNotification: IOBluetoothUserNotification?
+    /// Per-device link-down notifications, so a disconnect shows up at once instead of on the next poll.
+    private var disconnectNotifications: [String: IOBluetoothUserNotification] = [:]
+    /// Connect attempts per address; a page that fails while the buds wake up is retried once.
+    private var connectAttempts: [String: Int] = [:]
+    private var lastLinkReset: [String: Date] = [:]
+    private var lastChannelRetry: [String: (Date, Int)] = [:]
 
     var selected: DeviceState? {
         guard let address = selectedAddress, let index = order.firstIndex(of: address),
@@ -83,6 +89,11 @@ final class BudsManager: NSObject, ObservableObject {
 
     private func start() {
         guard pollTimer == nil else { return }
+        BudRinger.shared.onAutoStop = { [weak self] in
+            guard let self, let device = self.selected else { return }
+            if device.isRingingLeft { self.ringBud(left: true, start: false) }
+            if device.isRingingRight { self.ringBud(left: false, start: false) }
+        }
         connectNotification = IOBluetoothDevice.register(
             forConnectNotifications: self,
             selector: #selector(deviceConnected(_:device:))
@@ -126,17 +137,40 @@ final class BudsManager: NSObject, ObservableObject {
         for address in order where !connectedAddresses.contains(address) {
             removeDriver(address: address)
         }
+        reopenFailedChannels()
         for device in connected {
             guard let address = device.addressString, drivers[address] == nil,
                   let name = device.name, let brand = Brand.detect(name: name) else { continue }
             // QCY's JieLi-vs-BLE choice reads the SDP records, which can be missing on a
-            // first connection. Refresh them once; the 2 s poll picks the device up after.
+            // first connection. Refresh them once; sdpQueryComplete picks the device up after.
             if brand == .qcy, (device.services ?? []).isEmpty, !sdpQueried.contains(address) {
                 sdpQueried.insert(address)
-                device.performSDPQuery(nil)
+                device.performSDPQuery(self)
                 continue
             }
-            addDriver(makeDriver(brand: brand, device: device, name: name), address: address)
+            addDriver(makeDriver(brand: brand, device: device, name: name), device: device, address: address)
+        }
+    }
+
+    /// The Bluetooth link is up but the control channel isn't (it failed while the
+    /// buds were still waking up, or the buds dropped it): reopen it in the background
+    /// instead of waiting for the user to press reload.
+    private func reopenFailedChannels() {
+        for (address, driver) in drivers {
+            switch driver.state.connection {
+            case .failed, .disconnected: break
+            case .connected:
+                lastChannelRetry[address] = nil
+                continue
+            case .connecting: continue
+            }
+            // Back off (5, 10, 20, 40, 60 s) in case the phone app is holding the channel.
+            let (last, count) = lastChannelRetry[address] ?? (.distantPast, 0)
+            guard Date().timeIntervalSince(last) >= min(5 * pow(2, Double(count)), 60) else { continue }
+            lastChannelRetry[address] = (Date(), count + 1)
+            connectionLog.info("reopening control channel for \(driver.state.name, privacy: .public), try \(count + 1)")
+            driver.disconnect()
+            driver.connect()
         }
     }
 
@@ -209,6 +243,7 @@ final class BudsManager: NSObject, ObservableObject {
         guard let device = IOBluetoothDevice(addressString: address) else { return }
         pendingAddresses.insert(address)
         device.closeConnection()
+        // deviceDisconnected normally clears this sooner; this is the fallback.
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
             self?.pendingAddresses.remove(address)
             self?.refreshConnectedDevices()
@@ -216,17 +251,78 @@ final class BudsManager: NSObject, ObservableObject {
     }
 
     /// Opens the Bluetooth link to a paired device; macOS then brings up audio.
+    /// Buds that were just disconnected, or are still waking up in the case, often
+    /// miss the first page, so failed or silent attempts are retried a few times.
     func connectDevice(address: String) {
-        guard let device = IOBluetoothDevice(addressString: address) else { return }
-        pendingAddresses.insert(address)
-        if device.openConnection(self) != kIOReturnSuccess {
-            pendingAddresses.remove(address)
+        guard IOBluetoothDevice(addressString: address) != nil,
+              pendingAddresses.insert(address).inserted else { return }
+        connectAttempts[address] = 0
+        // The Mac plays to one pair at a time, and paging new buds while another pair
+        // is streaming often times out. Hand over the way AirPods do: drop the other
+        // buds first, then page.
+        let others = order.filter { $0 != address }
+        guard !others.isEmpty else {
+            attemptConnect(address)
             return
         }
-        // Don't leave the spinner up if macOS never reports back.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in
-            self?.pendingAddresses.remove(address)
+        connectionLog.info("switching to \(address, privacy: .public): disconnecting other earbuds")
+        BudRinger.shared.stopAll()
+        for other in others { IOBluetoothDevice(addressString: other)?.closeConnection() }
+        connectWhenLinksDown(others, then: address, deadline: Date().addingTimeInterval(3))
+    }
+
+    private func connectWhenLinksDown(_ others: [String], then address: String, deadline: Date) {
+        let stillUp = others.contains { IOBluetoothDevice(addressString: $0)?.isConnected() == true }
+        guard stillUp, Date() < deadline else {
+            attemptConnect(address)
+            return
         }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+            self?.connectWhenLinksDown(others, then: address, deadline: deadline)
+        }
+    }
+
+    private static let maxConnectAttempts = 4
+    /// A page lasts about 5 s and bluetoothd retries it up to three times on its own
+    /// before calling back, so an attempt is only treated as lost well after that.
+    /// Starting another while one is in flight slows the link down instead.
+    private static let connectWatchdog: TimeInterval = 30
+
+    private func attemptConnect(_ address: String) {
+        guard pendingAddresses.contains(address), let device = IOBluetoothDevice(addressString: address) else { return }
+        if device.isConnected() {
+            finishConnect(address)
+            return
+        }
+        let attempt = (connectAttempts[address] ?? 0) + 1
+        connectAttempts[address] = attempt
+        let status = device.openConnection(self)
+        connectionLog.info("connect \(address, privacy: .public) attempt \(attempt): open returned \(status)")
+        // No callback comes when the open is refused outright, and sometimes none comes at all.
+        let delay = status == kIOReturnSuccess ? Self.connectWatchdog : 1
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self, self.connectAttempts[address] == attempt else { return }
+            connectionLog.info("connect \(address, privacy: .public) attempt \(attempt): no answer")
+            self.retryConnect(address)
+        }
+    }
+
+    private func retryConnect(_ address: String) {
+        guard pendingAddresses.contains(address) else { return }
+        if IOBluetoothDevice(addressString: address)?.isConnected() == true {
+            finishConnect(address)
+        } else if (connectAttempts[address] ?? 0) < Self.maxConnectAttempts {
+            attemptConnect(address)
+        } else {
+            connectionLog.error("connect \(address, privacy: .public): gave up after \(Self.maxConnectAttempts) attempts")
+            finishConnect(address)
+        }
+    }
+
+    private func finishConnect(_ address: String) {
+        connectAttempts[address] = nil
+        pendingAddresses.remove(address)
+        refreshConnectedDevices()
     }
 
     @objc func connectionComplete(_ device: IOBluetoothDevice!, status: IOReturn) {
@@ -234,9 +330,47 @@ final class BudsManager: NSObject, ObservableObject {
         // IOBluetooth may call back off the main thread; a second concurrent refresh
         // would start a duplicate driver racing for the same RFCOMM channel.
         DispatchQueue.main.async { [weak self] in
-            if let address = device.addressString { self?.pendingAddresses.remove(address) }
-            // The transport retries quickly if the buds aren't ready for a control channel yet.
-            self?.refreshConnectedDevices()
+            guard let self, let address = device.addressString else { return }
+            guard self.connectAttempts[address] != nil else {
+                self.refreshConnectedDevices()
+                return
+            }
+            if status == kIOReturnSuccess || device.isConnected() {
+                // The transport retries quickly if the buds aren't ready for a control channel yet.
+                self.finishConnect(address)
+            } else {
+                // Invalidate this attempt's watchdog, then try again after a short pause.
+                let attempt = self.connectAttempts[address] ?? 0
+                self.connectAttempts[address] = -attempt
+                // The link sometimes comes up just after a failed page reports back, so
+                // give it a moment before paging again.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+                    guard let self, self.connectAttempts[address] == -attempt else { return }
+                    self.connectAttempts[address] = attempt
+                    self.retryConnect(address)
+                }
+            }
+        }
+    }
+
+    @objc func sdpQueryComplete(_ device: IOBluetoothDevice!, status: IOReturn) {
+        DispatchQueue.main.async { [weak self] in self?.refreshConnectedDevices() }
+    }
+
+    /// Drops and re-opens the link of the named buds when their audio stream is stuck,
+    /// then routes sound back to them. At most once a minute per device, so a pair
+    /// that keeps failing can't loop.
+    func reconnectLink(named name: String) {
+        guard let index = devices.firstIndex(where: { $0.name == name }),
+              let device = IOBluetoothDevice(addressString: order[index]) else { return }
+        let address = order[index]
+        if let last = lastLinkReset[address], Date().timeIntervalSince(last) < 60 { return }
+        lastLinkReset[address] = Date()
+        connectionLog.error("audio stream stuck on \(name, privacy: .public); reconnecting")
+        device.closeConnection()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+            self?.connectDevice(address: address)
+            AppDelegate.shared?.audio.selectWhenAvailable(named: name, deadline: Date().addingTimeInterval(25))
         }
     }
 
@@ -292,8 +426,12 @@ final class BudsManager: NSObject, ObservableObject {
         }
     }
 
-    private func addDriver(_ driver: EarbudDriver, address: String) {
+    private func addDriver(_ driver: EarbudDriver, device: IOBluetoothDevice, address: String) {
         drivers[address] = driver
+        disconnectNotifications[address] = device.register(
+            forDisconnectNotification: self,
+            selector: #selector(deviceDisconnected(_:device:))
+        )
         order.append(address)
         devices.append(driver.state)
         recordConnection(address: address, name: driver.state.name)
@@ -306,21 +444,31 @@ final class BudsManager: NSObject, ObservableObject {
         if selectedAddress == nil { selectedAddress = address }
         driver.connect()
 
-        // Auto-switch sound output to earbuds on connect if preference is set
+        // Auto-switch sound output to the earbuds as soon as macOS publishes their audio device.
         if Preferences.shared.autoSwitchAudioOutput {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-                if let audio = AppDelegate.shared?.audio,
-                   let earbudAudio = audio.device(named: driver.state.name) {
-                    audio.select(earbudAudio)
-                    connectionLog.info("Auto-switched audio output to \(driver.state.name, privacy: .public)")
-                }
-            }
+            AppDelegate.shared?.audio.selectWhenAvailable(named: driver.state.name)
+        }
+
+        // Buds that are still tied up with another device (or stuck after a disconnect)
+        // accept the link but refuse audio and control. Dropping and re-opening the link
+        // once usually clears it.
+        let name = driver.state.name
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in
+            guard let self, let driver = self.drivers[address], driver.state.connection != .connected,
+                  AppDelegate.shared?.audio.device(named: name) == nil else { return }
+            connectionLog.error("\(name, privacy: .public) linked but refused audio and control")
+            self.reconnectLink(named: name)
         }
     }
 
     private func removeDriver(address: String) {
         guard let index = order.firstIndex(of: address) else { return }
+        // Buds dropping out of range is when Find My gets used; don't leave the
+        // alarm blaring from the Mac speakers that audio falls back to.
+        if devices[index].isRingingLeft || devices[index].isRingingRight { BudRinger.shared.stopAll() }
         NotificationManager.shared.reset(for: address)
+        disconnectNotifications.removeValue(forKey: address)?.unregister()
+        lastChannelRetry[address] = nil
         if let entry = history.firstIndex(where: { $0.address == address }) {
             history[entry].lastConnected = Date()
             DeviceHistory.save(history)
@@ -337,7 +485,22 @@ final class BudsManager: NSObject, ObservableObject {
         connectionLog.info("link up: \(device.name ?? "?", privacy: .public)")
         // Open the control channel right away (the transport retries if the buds
         // aren't ready), on the main thread so refreshes never overlap.
-        DispatchQueue.main.async { [weak self] in self?.refreshConnectedDevices() }
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            if let address = device.addressString, self.connectAttempts[address] != nil {
+                self.finishConnect(address)
+            } else {
+                self.refreshConnectedDevices()
+            }
+        }
+    }
+
+    @objc private func deviceDisconnected(_ notification: IOBluetoothUserNotification, device: IOBluetoothDevice) {
+        connectionLog.info("link down: \(device.name ?? "?", privacy: .public)")
+        DispatchQueue.main.async { [weak self] in
+            if let address = device.addressString { self?.pendingAddresses.remove(address) }
+            self?.refreshConnectedDevices()
+        }
     }
 
     /// Dumps a formatted diagnostic report of connected Bluetooth devices, advertised SDP records, and battery status.

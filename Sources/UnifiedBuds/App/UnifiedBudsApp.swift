@@ -9,6 +9,7 @@ struct UnifiedBudsApp: App {
             MenuPopoverView()
                 .environmentObject(appDelegate.manager)
                 .environmentObject(appDelegate.audio)
+                .environmentObject(appDelegate.mouse)
         } label: {
             MenuBarLabel()
                 .environmentObject(appDelegate.manager)
@@ -76,6 +77,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     let manager = BudsManager()
     let audio = AudioOutput()
+    let mouse = MouseManager()
     private var window: NSWindow?
 
     override init() {
@@ -84,6 +86,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        audio.onBluetoothStreamFailure = { [weak manager] name in manager?.reconnectLink(named: name) }
+
         // Install global shortcuts and per-app automation
         KeyboardShortcutManager.shared.install(manager: manager)
         AppAutomationManager.shared.start(manager: manager)
@@ -210,15 +214,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let content = MainWindowView()
                 .environmentObject(manager)
                 .environmentObject(audio)
+                .environmentObject(mouse)
             let window = NSWindow(contentViewController: NSHostingController(rootView: content))
             window.title = "UnifiedBuds"
             window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
             window.setContentSize(NSSize(width: 760, height: 560))
             window.isReleasedWhenClosed = false
             window.center()
+            window.delegate = self
             self.window = window
         }
+        // A menu bar app has no Dock icon; give it one while the window is open so
+        // it shows in the Dock and the app switcher like a normal app.
+        NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
+    }
+}
+
+extension AppDelegate: NSWindowDelegate {
+    func windowWillClose(_ notification: Notification) {
+        NSApp.setActivationPolicy(.accessory)
     }
 }

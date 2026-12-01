@@ -32,6 +32,15 @@ final class XiaomiDriver: EarbudDriver {
             ]
             state.customEQ = CustomEQ()
         }
+        // The control protocol isn't implemented yet: these setters would only change
+        // what the app shows, so keep the controls hidden. Find My still works, since
+        // its chime plays through the buds' audio.
+        state.supportedANCModes = []
+        state.supportedEQPresets = []
+        state.customEQ = nil
+        state.supportsGamingMode = false
+        state.supportsInEarDetection = false
+        state.supportsMultipoint = false
     }
 
     func connect() {

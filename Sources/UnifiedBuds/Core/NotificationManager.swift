@@ -63,13 +63,19 @@ final class NotificationManager {
 
         guard !warnings.isEmpty else { return }
 
+        postLowBattery(title: "\(device.name) Low Battery",
+                       body: "\(warnings.joined(separator: ", ")) remaining. Consider charging soon.",
+                       id: address)
+    }
+
+    func postLowBattery(title: String, body: String, id: String) {
         let content = UNMutableNotificationContent()
-        content.title = "\(device.name) Low Battery"
-        content.body = "\(warnings.joined(separator: ", ")) remaining. Consider charging soon."
+        content.title = title
+        content.body = body
         content.sound = .default
 
         let request = UNNotificationRequest(
-            identifier: "lowBattery-\(address)-\(Date().timeIntervalSince1970)",
+            identifier: "lowBattery-\(id)-\(Date().timeIntervalSince1970)",
             content: content,
             trigger: nil
         )

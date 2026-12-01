@@ -50,10 +50,8 @@ final class QCYDriver: NSObject, EarbudDriver {
     init(name: String) {
         state = DeviceState(name: name, brand: .qcy)
         state.supportedANCModes = [.off, .transparency, .noiseCancellation, .adaptive]
-        state.supportsGamingMode = true
-        state.supportsInEarDetection = true
-        state.supportsMultipoint = true
-        state.supportsFindMyBuds = true
+        // Gaming, in-ear, multipoint and Find My aren't implemented over this BLE
+        // protocol yet, so they stay hidden rather than showing toggles that do nothing.
         super.init()
     }
 
@@ -63,6 +61,9 @@ final class QCYDriver: NSObject, EarbudDriver {
             findPeripheral()
         } else if central == nil {
             central = CBCentralManager(delegate: self, queue: .main)
+        } else if let central, central.state != .unknown, central.state != .resetting {
+            // No state callback is coming, so don't sit on "connecting" forever.
+            state.connection = .failed("Bluetooth is off or not allowed for UnifiedBuds.")
         }
     }
 
@@ -191,6 +192,15 @@ final class QCYDriver: NSObject, EarbudDriver {
         self.peripheral = peripheral
         peripheral.delegate = self
         central?.connect(peripheral)
+        // CoreBluetooth connects never time out on their own; give up so the
+        // manager's background retry can try again.
+        let timeout = DispatchWorkItem { [weak self] in
+            guard let self, self.state.connection == .connecting else { return }
+            self.central?.cancelPeripheralConnection(peripheral)
+            self.state.connection = .failed("Couldn't reach the earbuds' control service.")
+        }
+        scanTimeout = timeout
+        DispatchQueue.main.asyncAfter(deadline: .now() + 12, execute: timeout)
     }
 
     private func didDiscoverAll() {
