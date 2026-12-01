@@ -15,6 +15,9 @@ enum Updater {
     }
 
     private static let latestURL = URL(string: "https://api.github.com/repos/amitdeb9/unibuds/releases/latest")!
+    /// Redirects to the latest release's tag page. Unlike the API it has no hourly
+    /// limit per network, so it's the fallback when the API refuses.
+    private static let latestPageURL = URL(string: "https://github.com/amitdeb9/unibuds/releases/latest")!
     private static let installedPath = "/Applications/UniBuds.app"
 
     static var currentVersion: String {
@@ -23,6 +26,36 @@ enum Updater {
 
     /// Finds the latest release; `nil` when this copy is already up to date.
     static func check(completion: @escaping (Result<Release?, Error>) -> Void) {
+        checkAPI { result in
+            guard case .failure = result else { return completion(result) }
+            checkReleasePage { fallback in
+                // Report the API's error if the fallback fails too; it explains more.
+                if case .failure = fallback { completion(result) } else { completion(fallback) }
+            }
+        }
+    }
+
+    /// Follows the latest-release redirect to its tag and builds the zip's URL from it.
+    private static func checkReleasePage(completion: @escaping (Result<Release?, Error>) -> Void) {
+        var request = URLRequest(url: latestPageURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
+        request.httpMethod = "HEAD"
+        URLSession.shared.dataTask(with: request) { _, response, error in
+            let result = Result<Release?, Error> {
+                guard error == nil, let final = response?.url,
+                      final.pathComponents.dropLast().last == "tag" else {
+                    throw UpdateError("Could not reach GitHub releases.")
+                }
+                let tag = final.lastPathComponent
+                let version = tag.trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
+                guard version.compare(currentVersion, options: .numeric) == .orderedDescending else { return nil }
+                let zip = URL(string: "https://github.com/amitdeb9/unibuds/releases/download/\(tag)/UniBuds-\(version).zip")!
+                return Release(version: version, zipURL: zip)
+            }
+            DispatchQueue.main.async { completion(result) }
+        }.resume()
+    }
+
+    private static func checkAPI(completion: @escaping (Result<Release?, Error>) -> Void) {
         var request = URLRequest(url: latestURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         URLSession.shared.dataTask(with: request) { data, response, error in
