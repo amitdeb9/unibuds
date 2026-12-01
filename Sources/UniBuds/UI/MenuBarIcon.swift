@@ -37,7 +37,9 @@ enum MenuBarIcon {
     private static let headphonesWidth: CGFloat = 22
 
     static func image(for status: Status, style: MenuBarIconStyle = .appLogo) -> NSImage {
-        let width = status == .transparency ? wavesWidth : status == .ancOn ? headphonesWidth : glyphWidth
+        // Headphones only wrap the abstract glyphs; device glyphs keep their shape and get a badge.
+        let wearsHeadphones = status == .ancOn && (style == .appLogo || style == .waveform)
+        let width = status == .transparency ? wavesWidth : wearsHeadphones ? headphonesWidth : glyphWidth
         let image = NSImage(size: NSSize(width: width, height: height), flipped: false) { _ in
             guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
             ctx.setAlpha(status == .disconnected ? 0.45 : 1)
@@ -46,16 +48,14 @@ enum MenuBarIcon {
             ctx.setStrokeColor(NSColor.black.cgColor)
             ctx.setLineCap(.round)
             let centerX = width / 2
-            if status == .ancOn {
-                // The glyph shrinks to sit inside the headphones. Headphones inside
-                // headphones reads as noise, so that style shows the logo's bars instead.
-                let inner: MenuBarIconStyle = style == .headphones ? .appLogo : style
-                let scale: CGFloat = inner == .appLogo ? 0.62 : 0.76
+            if wearsHeadphones {
+                // The glyph shrinks to sit inside the headphones.
+                let scale: CGFloat = style == .appLogo ? 0.62 : 0.76
                 ctx.saveGState()
-                ctx.translateBy(x: centerX, y: inner == .appLogo ? 2.3 : 1.4)
+                ctx.translateBy(x: centerX, y: style == .appLogo ? 2.3 : 1.4)
                 ctx.scaleBy(x: scale, y: scale)
                 ctx.translateBy(x: -centerX, y: 0)
-                drawGlyph(ctx, style: inner, centerX: centerX)
+                drawGlyph(ctx, style: style, centerX: centerX)
                 ctx.restoreGState()
             } else {
                 drawGlyph(ctx, style: style, centerX: centerX)
@@ -63,8 +63,10 @@ enum MenuBarIcon {
             switch status {
             case .transparency:
                 drawWaves(ctx, centerX: centerX)
-            case .ancOn:
+            case .ancOn where wearsHeadphones:
                 drawHeadphonesOverlay(ctx, centerX: centerX)
+            case .ancOn:
+                drawBadge(ctx, centerX: centerX) { drawShield(ctx, center: $0) }
             case .adaptive:
                 drawBadge(ctx, centerX: centerX) { drawLetterA(ctx, center: $0) }
             case .off:
@@ -246,6 +248,18 @@ enum MenuBarIcon {
         ctx.move(to: CGPoint(x: center.x - 1, y: center.y - 0.5))
         ctx.addLine(to: CGPoint(x: center.x + 1, y: center.y - 0.5))
         ctx.strokePath()
+    }
+
+    /// The shield the panel's ANC button uses.
+    private static func drawShield(_ ctx: CGContext, center: CGPoint) {
+        let shield = CGMutablePath()
+        shield.move(to: CGPoint(x: center.x, y: center.y + 2.4))
+        shield.addLine(to: CGPoint(x: center.x + 2, y: center.y + 1.6))
+        shield.addQuadCurve(to: CGPoint(x: center.x, y: center.y - 2.5), control: CGPoint(x: center.x + 2, y: center.y - 1.2))
+        shield.addQuadCurve(to: CGPoint(x: center.x - 2, y: center.y + 1.6), control: CGPoint(x: center.x - 2, y: center.y - 1.2))
+        shield.closeSubpath()
+        ctx.addPath(shield)
+        ctx.fillPath()
     }
 
     private static func drawSlashCircle(_ ctx: CGContext, center: CGPoint) {
