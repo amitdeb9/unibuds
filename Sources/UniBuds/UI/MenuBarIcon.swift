@@ -34,7 +34,7 @@ enum MenuBarIcon {
     /// Transparency adds sound waves on both sides.
     private static let wavesWidth: CGFloat = 28
     /// Noise cancellation puts headphones over the glyph.
-    private static let headphonesWidth: CGFloat = 21
+    private static let headphonesWidth: CGFloat = 22
 
     static func image(for status: Status, style: MenuBarIconStyle = .appLogo) -> NSImage {
         let width = status == .transparency ? wavesWidth : status == .ancOn ? headphonesWidth : glyphWidth
@@ -47,12 +47,15 @@ enum MenuBarIcon {
             ctx.setLineCap(.round)
             let centerX = width / 2
             if status == .ancOn {
-                // The glyph shrinks to sit inside the headphones.
+                // The glyph shrinks to sit inside the headphones. Headphones inside
+                // headphones reads as noise, so that style shows the logo's bars instead.
+                let inner: MenuBarIconStyle = style == .headphones ? .appLogo : style
+                let scale: CGFloat = inner == .appLogo ? 0.62 : 0.76
                 ctx.saveGState()
-                ctx.translateBy(x: centerX, y: 2.2)
-                ctx.scaleBy(x: 0.6, y: 0.6)
+                ctx.translateBy(x: centerX, y: inner == .appLogo ? 2.3 : 1.4)
+                ctx.scaleBy(x: scale, y: scale)
                 ctx.translateBy(x: -centerX, y: 0)
-                drawGlyph(ctx, style: style, centerX: centerX)
+                drawGlyph(ctx, style: inner, centerX: centerX)
                 ctx.restoreGState()
             } else {
                 drawGlyph(ctx, style: style, centerX: centerX)
@@ -187,14 +190,14 @@ enum MenuBarIcon {
     /// Headphones worn over the glyph: a headband arching over the top and an ear
     /// cup on each side, for active noise cancellation.
     private static func drawHeadphonesOverlay(_ ctx: CGContext, centerX: CGFloat) {
-        let bandCenter = CGPoint(x: centerX, y: 8.4)
-        let bandRadius: CGFloat = 8.4
+        let bandCenter = CGPoint(x: centerX, y: 8.2)
+        let bandRadius: CGFloat = 9
         ctx.setLineWidth(1.6)
-        ctx.addArc(center: bandCenter, radius: bandRadius, startAngle: 0.08 * .pi, endAngle: 0.92 * .pi, clockwise: false)
+        ctx.addArc(center: bandCenter, radius: bandRadius, startAngle: 0.07 * .pi, endAngle: 0.93 * .pi, clockwise: false)
         ctx.strokePath()
         for side in [CGFloat(-1), 1] {
-            let cup = CGRect(x: centerX + side * bandRadius - 1.9, y: 3.2, width: 3.8, height: 7.6)
-            ctx.addPath(CGPath(roundedRect: cup, cornerWidth: 1.9, cornerHeight: 1.9, transform: nil))
+            let cup = CGRect(x: centerX + side * bandRadius - 1.8, y: 2.8, width: 3.6, height: 7.8)
+            ctx.addPath(CGPath(roundedRect: cup, cornerWidth: 1.8, cornerHeight: 1.8, transform: nil))
             ctx.fillPath()
         }
     }
