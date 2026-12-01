@@ -47,7 +47,7 @@ final class SleepTimerManager: ObservableObject {
         // 1. Prevent macOS App Nap from throttling or freezing the timer when Chrome or other apps are fullscreen
         activityAssertion = ProcessInfo.processInfo.beginActivity(
             options: .userInitiatedAllowingIdleSystemSleep,
-            reason: "Active UnifiedBuds timer"
+            reason: "Active UniBuds timer"
         )
 
         // 2. DispatchSourceTimer fires on the main queue with high accuracy, independent of run loop modes

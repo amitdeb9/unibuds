@@ -119,7 +119,7 @@ struct MenuPopoverView: View {
 
     private var footer: some View {
         HStack {
-            Text("UnifiedBuds")
+            Text("UniBuds")
                 .font(.system(size: 10, weight: .medium, design: .rounded))
                 .foregroundStyle(.tertiary)
             Spacer()
@@ -702,7 +702,7 @@ struct LaunchAtLoginControl: View {
             .font(compact ? .caption : .body)
             if needsApproval {
                 HStack(spacing: 4) {
-                    Text("Allow UnifiedBuds in Login Items to finish.")
+                    Text("Allow UniBuds in Login Items to finish.")
                     Button("Open Settings") { LaunchAtLogin.openLoginItemsSettings() }
                         .buttonStyle(.link)
                 }

@@ -1,176 +1,115 @@
-# UnifiedBuds
+<div align="center">
 
-A lightweight macOS menu bar app for **QCY, Nothing / CMF, realme, OnePlus, boAt, Anker Soundcore, Samsung Galaxy Buds, Sony WF/WH, and Xiaomi / Redmi** earbuds: live menu bar battery %, noise control (Off / Transparency / ANC / Adaptive), custom EQ profiles, gaming low-latency mode, wear detection, multipoint, find my buds, global hotkeys, and per-app automation.
+# UniBuds
 
-```
- ┌──────────────────────────────────────────────┐
- │  🎧 UnifiedBuds                       ⚙      │
- ├──────────────────────────────────────────────┤
- │  QCY MeloBuds N20              🔄 Reconnect  │
- │  QCY · Connected                             │
- ├──────────────────────────────────────────────┤
- │     [ 85% ]        [ 85% ]        [ 90% ]    │
- │        L              R             Case     │
- ├──────────────────────────────────────────────┤
- │  Sound output:   [ Earbuds ]  [ Mac Speakers]│
- ├──────────────────────────────────────────────┤
- │  Noise control:  [ Off ] [ Transparency ]    │
- │                  [   ANC   ] [  Adaptive   ] │
- │  Strength:       [ Low ]  [ Medium ] [ High ]│
- ├──────────────────────────────────────────────┤
- │  Equalizer:      [ Bass Boost          ▾ ]   │
- │  Custom EQ:      [ Podcast ] [ Focus ] [ + ] │
- ├──────────────────────────────────────────────┤
- │  Features:       Gaming Mode [ Toggle ]      │
- │  Find My Buds:   [ Ring L ]     [ Ring R ]   │
- └──────────────────────────────────────────────┘
-```
+**One menu bar app for every pair of wireless earbuds on your Mac.**
 
-| Brand | Status | Battery (L / R / Case) | Noise Control | EQ Presets & Custom Curves | Gaming & Features |
-|---|---|---|---|---|---|
-| **QCY** (JieLi models, e.g. MeloBuds N20) | ✓ Verified | ✓ (L/R) | ✓ (ANC / Transp / Adapt) | ✓ (8-band factory curve + custom dB) | ✓ (Touch, Gaming, Find My) |
-| **QCY** (Classic BLE A001 models) | ✓ Verified | ✓ (L/R/Case) | ✓ | ✓ (10-band client EQ) | |
-| **Nothing / CMF** (e.g. Ear (1), Ear (a), CMF Pro) | ✓ Verified | ✓ (L/R/Case) | ✓ | ✓ (Dirac Opteo / Balanced) | ✓ (Gaming, Wear, Multipoint, Ring) |
-| **realme, OPPO, OnePlus** (e.g. Buds Wireless 5 ANC) | ✓ Verified | ✓ (L/R/Case) | ✓ | ✓ | ✓ (Gaming, Wear, Multipoint, Neckband) |
-| **Anker Soundcore** (Liberty, Space, Life) | 🧪 Beta (Needs Testing) | ✓ | ✓ | ✓ (Signature, Acoustic, Custom) | ✓ (Gaming, Wear, Multipoint) |
-| **Samsung Galaxy Buds** (Buds2, Pro, FE, 3) | 🧪 Beta (Needs Testing) | ✓ | ✓ | ✓ (Normal, Bass Boost, Dynamic) | ✓ (Gaming, Wear, Find My chime) |
-| **Sony** (WF/WH-1000XM4/XM5, LinkBuds) | 🧪 Beta (Needs Testing) | ✓ | ✓ | ✓ (Bright, Excited, Bass Boost) | ✓ (Gaming, Wear, Multipoint) |
-| **Xiaomi / Redmi Buds** (Pro series) | 🧪 Beta (Needs Testing) | ✓ | ✓ | ✓ (Standard, Enhance Bass, Custom)| ✓ (Gaming, Wear, Find My) |
-| **boAt** (Airdopes, Rockerz, Nirvana) | 🧪 Beta (Needs Testing) | ✓ (HFP status) | | | Sound output & connection |
+Battery, noise control, EQ, touch controls and audio routing for QCY, Nothing, CMF, realme, OnePlus and more — without the phone app.
 
-Requires macOS 13+ (Ventura, Sonoma, Sequoia).
+[![Latest release](https://img.shields.io/github/v/release/amitdeb9/unibuds?label=release)](https://github.com/amitdeb9/unibuds/releases/latest)
+[![macOS 13+](https://img.shields.io/badge/macOS-13%2B-black?logo=apple)](#requirements)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
----
+[**Download**](https://github.com/amitdeb9/unibuds/releases/latest/download/UniBuds.dmg) · [Install](#install) · [Supported earbuds](#supported-earbuds) · [Report a bug](https://github.com/amitdeb9/unibuds/issues/new/choose)
 
-## Installation
+<img src="docs/menu-bar.png" alt="UniBuds menu bar panel" width="340">
 
-### 1. Homebrew Cask (Recommended)
+</div>
 
-```sh
-brew tap amitdeb9/unifiedbuds https://github.com/amitdeb9/unifiedbuds-macos
-brew install --cask unifiedbuds
-```
+## Features
 
-### 2. Download Installer DMG
+**Earbuds**
+- Left, right and case battery, with an optional percentage in the menu bar
+- Noise control — Off, Transparency, ANC and Adaptive, with ANC strength where supported
+- Equalizer presets and custom curves
+- Touch controls, gaming (low-latency) mode, in-ear detection and multipoint
+- Find My Buds — play a chime on the left or right bud
 
-**[Download UnifiedBuds.dmg](https://github.com/amitdeb9/unifiedbuds-macos/releases/latest/download/UnifiedBuds.dmg)**, open it and drag UnifiedBuds into `/Applications`.
+**Connection & audio**
+- Connect, disconnect and switch between paired earbuds in one click
+- Switches sound to your earbuds the moment they connect
+- Keeps the Mac microphone in use, so calls don't drop your earbuds into low-quality headset mode
+- Reconnects the control channel automatically after sleep or a dropped link
 
-### 3. One-line Terminal Command
+**Bluetooth mouse**
+- Battery level, connect and disconnect
+- Tracking speed, scrolling speed and left-handed button swap
+
+**Automation**
+- Global shortcuts: <kbd>⌘</kbd><kbd>⇧</kbd><kbd>A</kbd> cycles noise control, <kbd>⌘</kbd><kbd>⇧</kbd><kbd>G</kbd> toggles gaming mode
+- Per-app noise control, e.g. ANC for Music and Transparency for Zoom
+- Sleep timer that pauses playback
+- Command-line interface for scripts and Apple Shortcuts
+- Low-battery notifications and one-click in-app updates
+
+## Install
+
+**Homebrew**
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/amitdeb9/unifiedbuds-macos/main/install.sh | bash
+brew tap amitdeb9/unibuds https://github.com/amitdeb9/unibuds
+brew install --cask unibuds
 ```
 
-To update an existing installation:
-```sh
-curl -fsSL https://raw.githubusercontent.com/amitdeb9/unifiedbuds-macos/main/install.sh | bash -s -- --update
-```
+**Disk image** — download [UniBuds.dmg](https://github.com/amitdeb9/unibuds/releases/latest/download/UniBuds.dmg), open it and drag UniBuds to Applications.
 
----
-
-## Key Features
-
-### 🎧 Menu Bar & UI Polish
-- **Live Battery % in the Menu Bar**: Optional toggle to display the lowest earbud battery directly in your menu bar (`🎧 85%`).
-- **Dynamic State Icons**: Menu bar icon dynamically indicates whether ANC is active, Transparency is on, or earbuds are charging.
-- **Device-Specific Icons**: Distinct icons for true wireless earbuds, neckband models (e.g. realme Buds Wireless 5 ANC), and over-ear headphones.
-- **Low-Battery Notifications**: Native macOS notification alerts when any earbud drops below 10%, 15%, 20%, or 25%.
-- **Clean Interface**: Unsupported controls automatically hide cleanly rather than showing empty or disabled rows.
-
-### ⚡ Audio & Earbud Controls
-- **Global Keyboard Shortcuts**:
-  - `⌘⇧A`: Cycle Noise Control Mode (Off → Transparency → ANC → Adaptive) from anywhere in macOS.
-  - `⌘⇧G`: Toggle Low-Latency / Gaming Mode on the fly.
-- **Prevent Bluetooth HFP Mic Downgrade**: Automatically prevents macOS from switching your input mic to low-bandwidth Bluetooth Hands-Free, preserving 48kHz stereo output quality during calls.
-- **Auto-Switch Audio Output**: Seamlessly switches macOS default audio to your earbuds the moment they connect.
-- **Find My Buds**: Trigger an audible chime on your left or right earbud to locate them quickly.
-- **Custom EQ Profiles**: Save custom bass/mid/treble curves per genre or activity (e.g., *Podcast*, *Bass Boost*, *Focus*).
-- **Per-App ANC Automation**: Automatically switch to ANC when Spotify or Apple Music is active, and switch to Transparency during Zoom, Teams, or FaceTime calls.
-
-### 🤖 Apple Shortcuts & CLI Support
-
-UnifiedBuds includes a built-in CLI for automation:
+**Terminal**
 
 ```sh
-# Change ANC mode from Terminal or Apple Shortcuts
-/Applications/UnifiedBuds.app/Contents/MacOS/UnifiedBuds --anc transparency
-/Applications/UnifiedBuds.app/Contents/MacOS/UnifiedBuds --anc anc
-
-# Toggle Gaming mode
-/Applications/UnifiedBuds.app/Contents/MacOS/UnifiedBuds --gaming on
-
-# Check battery status
-/Applications/UnifiedBuds.app/Contents/MacOS/UnifiedBuds --battery
-
-# Dump diagnostic report for bug reporting
-/Applications/UnifiedBuds.app/Contents/MacOS/UnifiedBuds --diagnostics
+curl -fsSL https://raw.githubusercontent.com/amitdeb9/unibuds/main/install.sh | bash
 ```
 
-You can also send distributed notifications from AppleScript or Swift:
-```applescript
-tell application "System Events"
-    -- Trigger ANC change
-end tell
-```
+Allow Bluetooth access when macOS asks. Updates install from **Settings › About › Check for Updates**.
 
----
+### Requirements
 
-## Layout
+macOS 13 Ventura or later on an Apple silicon Mac.
 
-```
-Sources/UnifiedBuds/
-  App/UnifiedBudsApp.swift          MenuBarExtra and CLI argument dispatcher
-  UI/MenuPopoverView.swift          Quick popover (battery, ANC, EQ, Gaming, Find My)
-  UI/MainWindowView.swift           Settings window (features, shortcuts, per-app rules)
-  UI/MenuBarIcon.swift              Dynamic template glyph generator
-  Core/EarbudDriver.swift           Shared driver protocol and state definitions
-  Core/BudsManager.swift            Bluetooth watcher, driver factory, sleep/wake reconnect
-  Core/Preferences.swift            Persistent user preferences
-  Core/NotificationManager.swift    Native low-battery notifications
-  Core/KeyboardShortcutManager.swift Global hotkeys (⌘⇧A, ⌘⇧G)
-  Core/AppAutomationManager.swift   Per-app ANC automation observer
-  Core/AudioOutput.swift            CoreAudio routing & HFP quality protection
-  Core/DeviceHistory.swift          Recent device connection history
-  Core/LaunchAtLogin.swift          SMAppService login helper
-  Transport/RFCOMMTransport.swift   IOBluetooth RFCOMM channel abstraction
-  Drivers/QCYDriver.swift           CoreBluetooth GATT service A001 driver
-  Drivers/QCYJieLiDriver.swift      RFCOMM JL_SPP, JieLi RCSP protocol driver
-  Drivers/NothingDriver.swift       RFCOMM 0x55 + CRC-16/MODBUS driver
-  Drivers/RealmeDriver.swift        RFCOMM HeyMelody 0xAA driver
-  Drivers/SoundcoreDriver.swift     Anker Soundcore series driver
-  Drivers/GalaxyBudsDriver.swift    Samsung Galaxy Buds protocol driver
-  Drivers/SonyDriver.swift          Sony WF/WH series driver
-  Drivers/XiaomiDriver.swift        Xiaomi / Redmi Buds driver
-  Drivers/GenericDriver.swift       Hands-Free Profile fallback driver
-Casks/unifiedbuds.rb                Homebrew cask tap formula
-PROTOCOLS.md                        Deep reverse-engineered protocol specifications
-```
+## Supported earbuds
 
----
+| Brand | Battery | Noise control | EQ | More | Status |
+|---|:-:|:-:|:-:|---|---|
+| **QCY** — JieLi models, e.g. MeloBuds N20 | L · R | ✓ | 8-band | Touch controls, gaming, in-ear, Find My | Verified |
+| **QCY** — BLE models | L · R · Case | ✓ | 10-band | | Verified |
+| **Nothing / CMF** — Ear (1), Ear (a), CMF Buds Pro | L · R · Case | ✓ | ✓ | Gaming, in-ear, multipoint, Find My | Verified |
+| **realme / OPPO / OnePlus** — e.g. Buds Wireless 5 ANC | L · R · Case | ✓ | ✓ | Gaming, in-ear, multipoint, Find My | Verified |
+| **Samsung Galaxy Buds** | ✓ | | | Find My | Beta |
+| **Sony** WF / WH, LinkBuds | ✓ | | | Find My | Beta |
+| **Anker Soundcore** | ✓ | | | Find My | Beta |
+| **Xiaomi / Redmi Buds** | ✓ | | | Find My | Beta |
+| **boAt** — Airdopes, Rockerz, Nirvana | ✓ | | | | Beta |
 
-## Protocol Specifications
+Beta brands get battery levels, audio routing and connection controls; their noise-control and EQ protocols are not implemented yet. Have a pair to test? [Request support for your model](https://github.com/amitdeb9/unibuds/issues/new/choose).
 
-Detailed packet structures, hex byte formats, opcodes, and CRC algorithms are documented in [PROTOCOLS.md](PROTOCOLS.md).
-
-<details>
-<summary><b>Known Hardware Details (click to expand)</b></summary>
-
-- **QCY JieLi Models (e.g. MeloBuds N20):** Connects over RFCOMM `JL_SPP`. Case battery is not broadcast over BLE advertising on some firmware versions. Touch control table setting is `0x2B`; Gaming mode is `0x24`.
-- **Nothing / CMF:** Packets use `0x55` header with CRC-16/MODBUS. Listening modes on CMF models use opcode `0xF01D` and `0xC050`. Gaming mode is `0xF018`.
-- **realme / OnePlus:** Packets use `0xAA` header with LEB128 length prefix. Gaming mode is `0x0406`.
-- **Control Connection Lock:** If the control channel refuses to open, force-close the manufacturer's mobile app on your phone (Nothing X, realme Link, QCY), as earbuds typically accept only one active RFCOMM control channel at a time.
-
-</details>
-
----
-
-## Build from Source
+## Command line
 
 ```sh
-scripts/build-app.sh          # -> build/UnifiedBuds.noindex/UnifiedBuds.app (ad-hoc signed)
-scripts/make-dmg.sh           # -> build/UnifiedBuds.dmg (installer image)
+UNIBUDS=/Applications/UniBuds.app/Contents/MacOS/UniBuds
+
+$UNIBUDS --anc transparency   # off | transparency | anc | adaptive
+$UNIBUDS --gaming on          # on | off
+$UNIBUDS --battery
+$UNIBUDS --diagnostics        # Bluetooth report for bug reports
 ```
+
+## Troubleshooting
+
+- **Controls stay greyed out.** Earbuds accept one control connection at a time. Close the manufacturer's phone app (QCY, Nothing X, realme Link), or turn off Bluetooth on your phone, then press reload.
+- **Earbuds won't connect.** They may be connected to another device, or still asleep in the case. Take them out of the case, disconnect them from your phone and press Connect — UniBuds keeps retrying for about a minute.
+- **Something else.** Copy the report from **Settings › About › Copy Bluetooth Debug Info** into a [bug report](https://github.com/amitdeb9/unibuds/issues/new/choose).
+
+## Build from source
+
+Requires Xcode 15 or later.
+
+```sh
+git clone https://github.com/amitdeb9/unibuds.git && cd unibuds
+scripts/build-app.sh   # build/UniBuds.noindex/UniBuds.app
+scripts/make-dmg.sh    # build/UniBuds.dmg
+```
+
+Protocol notes for every supported brand — framing, opcodes and checksums — are in [PROTOCOLS.md](PROTOCOLS.md).
 
 ## License
 
-MIT © [Amit Debnath](https://github.com/amitdeb9). See [LICENSE](LICENSE).
+[MIT](LICENSE) © [Amit Debnath](https://github.com/amitdeb9)

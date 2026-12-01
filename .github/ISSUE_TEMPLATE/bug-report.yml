@@ -11,7 +11,7 @@ body:
   - type: input
     id: app-version
     attributes:
-      label: UnifiedBuds Version
+      label: UniBuds Version
       placeholder: "e.g. 0.3.0 (3)"
     validations:
       required: true
@@ -52,7 +52,7 @@ body:
     id: debug-log
     attributes:
       label: Bluetooth Debug Info
-      description: "From UnifiedBuds › Settings (gear) › About › 'Copy Bluetooth Debug Info'"
+      description: "From UniBuds › Settings (gear) › About › 'Copy Bluetooth Debug Info'"
       render: text
 
   - type: textarea

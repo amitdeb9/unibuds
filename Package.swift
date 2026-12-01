@@ -2,12 +2,12 @@
 import PackageDescription
 
 let package = Package(
-    name: "UnifiedBuds",
+    name: "UniBuds",
     platforms: [.macOS(.v13)],
     targets: [
         .executableTarget(
-            name: "UnifiedBuds",
-            path: "Sources/UnifiedBuds",
+            name: "UniBuds",
+            path: "Sources/UniBuds",
             linkerSettings: [
                 .linkedFramework("IOBluetooth"),
                 .linkedFramework("CoreBluetooth"),

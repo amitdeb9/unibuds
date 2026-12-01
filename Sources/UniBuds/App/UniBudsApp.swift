@@ -1,7 +1,7 @@
 import SwiftUI
 
 @main
-struct UnifiedBudsApp: App {
+struct UniBudsApp: App {
     @NSApplicationDelegateAdaptor private var appDelegate: AppDelegate
 
     var body: some Scene {
@@ -86,6 +86,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if moveToNewBundleName() { return }
         audio.onBluetoothStreamFailure = { [weak manager] name in manager?.reconnectLink(named: name) }
 
         // Install global shortcuts and per-app automation
@@ -104,6 +105,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !launchedAsLoginItem && !isCLIInvocation { showWindow() }
     }
 
+    /// Before the rename the app lived at UnifiedBuds.app, and older updaters still
+    /// install there. Move this copy to UniBuds.app and relaunch from the new place.
+    /// Returns true when the app is about to quit for that.
+    private func moveToNewBundleName() -> Bool {
+        let fileManager = FileManager.default
+        let current = Bundle.main.bundleURL
+        if UserDefaults.standard.bool(forKey: "reregisterLoginItem") {
+            // The login item still points at the old path; register this copy instead.
+            UserDefaults.standard.removeObject(forKey: "reregisterLoginItem")
+            LaunchAtLogin.set(false)
+            LaunchAtLogin.set(true)
+        }
+        guard current.lastPathComponent == "UnifiedBuds.app" else { return false }
+        let target = current.deletingLastPathComponent().appendingPathComponent("UniBuds.app")
+        do {
+            if fileManager.fileExists(atPath: target.path) {
+                // A newer UniBuds.app is already installed; this old-named copy is redundant.
+                try fileManager.trashItem(at: current, resultingItemURL: nil)
+            } else {
+                try fileManager.moveItem(at: current, to: target)
+            }
+        } catch {
+            connectionLog.error("could not rename app bundle: \(error.localizedDescription, privacy: .public)")
+            return false
+        }
+        if LaunchAtLogin.isEnabled { UserDefaults.standard.set(true, forKey: "reregisterLoginItem") }
+        let relaunch = Process()
+        relaunch.executableURL = URL(fileURLWithPath: "/bin/sh")
+        relaunch.arguments = ["-c", "sleep 1; open \"$0\"", target.path]
+        try? relaunch.run()
+        NSApp.terminate(nil)
+        return true
+    }
+
     private var isCLIInvocation: Bool {
         let args = CommandLine.arguments
         return args.contains("--anc") || args.contains("--battery") || args.contains("--gaming") || args.contains("--diagnostics") || args.contains("--help") || args.contains("-h")
@@ -113,9 +148,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let args = CommandLine.arguments
         if args.contains("--help") || args.contains("-h") {
             print("""
-            UnifiedBuds CLI & Apple Shortcuts Helper
+            UniBuds CLI & Apple Shortcuts Helper
             Usage:
-              UnifiedBuds [options]
+              UniBuds [options]
 
             Options:
               --anc <off|transparency|anc|adaptive>   Set active noise cancellation mode
@@ -216,7 +251,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 .environmentObject(audio)
                 .environmentObject(mouse)
             let window = NSWindow(contentViewController: NSHostingController(rootView: content))
-            window.title = "UnifiedBuds"
+            window.title = "UniBuds"
             window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
             window.setContentSize(NSSize(width: 760, height: 560))
             window.isReleasedWhenClosed = false

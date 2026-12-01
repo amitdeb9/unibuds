@@ -1,4 +1,4 @@
-# UnifiedBuds Protocol Documentation
+# UniBuds Protocol Documentation
 
 Technical reference and byte specifications for wireless earbud control channels on macOS (RFCOMM, BLE GATT, and SPP).
 

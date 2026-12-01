@@ -22,7 +22,7 @@ enum LaunchAtLogin {
             }
             return nil
         } catch {
-            NSLog("UnifiedBuds: launch at login change failed: \(error.localizedDescription)")
+            NSLog("UniBuds: launch at login change failed: \(error.localizedDescription)")
             return error.localizedDescription
         }
     }

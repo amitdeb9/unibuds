@@ -14,7 +14,7 @@ struct PerAppANCRule: Codable, Identifiable, Equatable {
     var mode: ANCMode
 }
 
-/// Centralized preferences for UnifiedBuds, persisted in UserDefaults.
+/// Centralized preferences for UniBuds, persisted in UserDefaults.
 @MainActor
 final class Preferences: ObservableObject {
     static let shared = Preferences()

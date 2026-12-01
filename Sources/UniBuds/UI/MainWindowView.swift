@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The full UnifiedBuds window: every control and setting, grouped in a sidebar
+/// The full UniBuds window: every control and setting, grouped in a sidebar
 /// and laid out like System Settings. Opened from the gear in the menu bar panel
 /// or by launching the app.
 struct MainWindowView: View {
@@ -51,7 +51,7 @@ struct MainWindowView: View {
                 }
             }
             .formStyle(.grouped)
-            .navigationTitle(page?.rawValue ?? "UnifiedBuds")
+            .navigationTitle(page?.rawValue ?? "UniBuds")
         }
         .modifier(NoFocusRing())
         .frame(minWidth: 720, minHeight: 540)
@@ -587,7 +587,7 @@ private struct GeneralPage: View {
             Section {
                 HStack {
                     Spacer()
-                    Button("Quit UnifiedBuds") { NSApplication.shared.terminate(nil) }
+                    Button("Quit UniBuds") { NSApplication.shared.terminate(nil) }
                 }
             }
         }
@@ -608,7 +608,7 @@ private struct GeneralPage: View {
 
 private struct AboutPage: View {
     @EnvironmentObject private var manager: BudsManager
-    private static let repo = URL(string: "https://github.com/amitdeb9/unifiedbuds-macos")!
+    private static let repo = URL(string: "https://github.com/amitdeb9/unibuds")!
     @State private var copyStatus: String?
     @State private var updateStatus: String?
     @State private var isCheckingUpdates = false
@@ -628,7 +628,7 @@ private struct AboutPage: View {
                     Image(nsImage: NSApp.applicationIconImage)
                         .resizable()
                         .frame(width: 128, height: 128)
-                    Text("UnifiedBuds").font(.largeTitle.weight(.semibold))
+                    Text("UniBuds").font(.largeTitle.weight(.semibold))
                     Text(version).foregroundStyle(.secondary)
                     Text("Battery, noise control, EQ and touch controls for QCY, Nothing / CMF, realme, OnePlus, boAt, Soundcore, Samsung Galaxy Buds, Sony, and Xiaomi earbuds.")
                         .multilineTextAlignment(.center)
@@ -682,7 +682,7 @@ private struct AboutPage: View {
             } header: {
                 Text("Updates & Diagnostics")
             } footer: {
-                Text("UnifiedBuds checks GitHub releases directly and updates itself in-place without needing Terminal commands.")
+                Text("UniBuds checks GitHub releases directly and updates itself in-place without needing Terminal commands.")
             }
 
             Section {
@@ -707,7 +707,7 @@ private struct AboutPage: View {
             case .failure(let error):
                 updateStatus = error.localizedDescription
             case .success(nil):
-                updateStatus = "UnifiedBuds is up to date (v\(Updater.currentVersion))"
+                updateStatus = "UniBuds is up to date (v\(Updater.currentVersion))"
             case .success(let release?):
                 isDownloading = true
                 updateStatus = "Downloading v\(release.version)…"

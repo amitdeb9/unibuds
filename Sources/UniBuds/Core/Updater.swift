@@ -14,8 +14,8 @@ enum Updater {
         init(_ message: String) { errorDescription = message }
     }
 
-    private static let latestURL = URL(string: "https://api.github.com/repos/amitdeb9/unifiedbuds-macos/releases/latest")!
-    private static let installedPath = "/Applications/UnifiedBuds.app"
+    private static let latestURL = URL(string: "https://api.github.com/repos/amitdeb9/unibuds/releases/latest")!
+    private static let installedPath = "/Applications/UniBuds.app"
 
     static var currentVersion: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
@@ -39,8 +39,8 @@ enum Updater {
                 let version = tag.trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
                 guard version.compare(currentVersion, options: .numeric) == .orderedDescending else { return nil }
                 let assets = json["assets"] as? [[String: Any]] ?? []
-                let zip = assets.first { $0["name"] as? String == "UnifiedBuds-\(version).zip" }
-                    ?? assets.first { ($0["name"] as? String)?.hasSuffix(".zip") == true }
+                // The release also carries UnifiedBuds.zip for pre-rename versions; skip it.
+                let zip = assets.first { $0["name"] as? String == "UniBuds-\(version).zip" }
                 guard let link = zip?["browser_download_url"] as? String, let url = URL(string: link) else {
                     throw UpdateError("Release v\(version) has no app download yet.")
                 }
@@ -67,7 +67,7 @@ enum Updater {
         }.resume()
     }
 
-    /// Unzips the download and checks it is a validly signed UnifiedBuds of the
+    /// Unzips the download and checks it is a validly signed UniBuds of the
     /// expected version before anything on disk is touched.
     private static func stage(location: URL?, response: URLResponse?, error: Error?, release: Release) throws -> URL {
         if let error { throw UpdateError("Download failed: \(error.localizedDescription)") }
@@ -75,15 +75,15 @@ enum Updater {
         guard status == 200, let location else { throw UpdateError("Download failed (HTTP \(status)).") }
 
         let staging = FileManager.default.temporaryDirectory
-            .appendingPathComponent("UnifiedBuds-update-\(UUID().uuidString)")
+            .appendingPathComponent("UniBuds-update-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
         try run("/usr/bin/ditto", "-x", "-k", location.path, staging.path)
 
-        let app = staging.appendingPathComponent("UnifiedBuds.app")
+        let app = staging.appendingPathComponent("UniBuds.app")
         let info = NSDictionary(contentsOf: app.appendingPathComponent("Contents/Info.plist"))
         guard info?["CFBundleIdentifier"] as? String == Bundle.main.bundleIdentifier,
               info?["CFBundleShortVersionString"] as? String == release.version else {
-            throw UpdateError("The download isn't a valid UnifiedBuds v\(release.version).")
+            throw UpdateError("The download isn't a valid UniBuds v\(release.version).")
         }
         guard (try? run("/usr/bin/codesign", "--verify", "--deep", "--strict", app.path)) != nil else {
             throw UpdateError("The downloaded app's signature is broken.")

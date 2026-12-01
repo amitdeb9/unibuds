@@ -6,8 +6,8 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for helping expand UnifiedBuds! Please fill out the details below.
-        You can copy Bluetooth debug information directly from **UnifiedBuds › Settings › About › Copy Bluetooth Debug Info**.
+        Thanks for helping expand UniBuds! Please fill out the details below.
+        You can copy Bluetooth debug information directly from **UniBuds › Settings › About › Copy Bluetooth Debug Info**.
 
   - type: input
     id: brand
@@ -52,9 +52,9 @@ body:
     id: debug-dump
     attributes:
       label: Bluetooth Debug Info / SDP Dump
-      description: "In UnifiedBuds, click the gear icon › About › 'Copy Bluetooth Debug Info' and paste the contents here."
+      description: "In UniBuds, click the gear icon › About › 'Copy Bluetooth Debug Info' and paste the contents here."
       placeholder: |
-        === UnifiedBuds Bluetooth Diagnostics ===
+        === UniBuds Bluetooth Diagnostics ===
         Date: ...
         OS: macOS ...
         ...

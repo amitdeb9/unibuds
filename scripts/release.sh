@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds UnifiedBuds and publishes it as a GitHub release: a zip that install.sh
+# Builds UniBuds and publishes it as a GitHub release: a zip that install.sh
 # downloads and a DMG for direct download.
 # Bump CFBundleShortVersionString (and CFBundleVersion) in Resources/Info.plist first.
 set -euo pipefail
@@ -7,7 +7,11 @@ cd "$(dirname "$0")/.."
 
 VERSION=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" Resources/Info.plist)
 TAG="v$VERSION"
-ZIP="build/UnifiedBuds-$VERSION.zip"
+ZIP="build/UniBuds-$VERSION.zip"
+# Versions before the rename (0.3.x) update from the first zip in the release and
+# expect UnifiedBuds.app inside it. Ship the same app under that folder name for
+# them; it renames itself to UniBuds.app on first launch.
+LEGACY_ZIP="build/UnifiedBuds.zip"
 
 if gh release view "$TAG" >/dev/null 2>&1; then
     echo "Release $TAG already exists. Bump the version in Resources/Info.plist." >&2
@@ -26,10 +30,16 @@ if [ "$(git rev-parse HEAD)" != "$(git rev-parse @{u})" ]; then
 fi
 
 scripts/build-app.sh
-rm -f "$ZIP"
-ditto -c -k --keepParent build/UnifiedBuds.noindex/UnifiedBuds.app "$ZIP"
-# The DMG keeps a fixed name so .../releases/latest/download/UnifiedBuds.dmg always works.
+rm -f "$ZIP" "$LEGACY_ZIP"
+ditto -c -k --keepParent build/UniBuds.noindex/UniBuds.app "$ZIP"
+legacy=$(mktemp -d)
+trap 'rm -rf "$legacy"' EXIT
+ditto build/UniBuds.noindex/UniBuds.app "$legacy/UnifiedBuds.app"
+ditto -c -k --keepParent "$legacy/UnifiedBuds.app" "$LEGACY_ZIP"
+# The DMG keeps a fixed name so .../releases/latest/download/UniBuds.dmg always works.
 scripts/make-dmg.sh
 
-gh release create "$TAG" "$ZIP" build/UnifiedBuds.dmg --target "$(git rev-parse HEAD)" --title "UnifiedBuds $VERSION" --generate-notes
+# The legacy zip goes up first so old updaters, which take the first zip, find it.
+gh release create "$TAG" "$LEGACY_ZIP" --target "$(git rev-parse HEAD)" --title "UniBuds $VERSION" --generate-notes
+gh release upload "$TAG" "$ZIP" build/UniBuds.dmg
 echo "Published $TAG"

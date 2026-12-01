@@ -5,9 +5,9 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-	<string>UnifiedBuds</string>
+	<string>UniBuds</string>
 	<key>CFBundleExecutable</key>
-	<string>UnifiedBuds</string>
+	<string>UniBuds</string>
 	<key>CFBundleIconFile</key>
 	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
@@ -15,7 +15,7 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>UnifiedBuds</string>
+	<string>UniBuds</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -27,6 +27,7 @@
 			<string>com.unifiedbuds.app</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
+				<string>unibuds</string>
 				<string>unifiedbuds</string>
 			</array>
 		</dict>
@@ -38,7 +39,7 @@
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>UnifiedBuds connects to your earbuds to show battery levels and change noise control and EQ.</string>
+	<string>UniBuds connects to your earbuds to show battery levels and change noise control and EQ.</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 </dict>

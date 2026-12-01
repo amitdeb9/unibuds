@@ -505,7 +505,7 @@ final class BudsManager: NSObject, ObservableObject {
 
     /// Dumps a formatted diagnostic report of connected Bluetooth devices, advertised SDP records, and battery status.
     func exportBluetoothDebugInfo() -> String {
-        var report = "=== UnifiedBuds Bluetooth Diagnostics ===\n"
+        var report = "=== UniBuds Bluetooth Diagnostics ===\n"
         report += "Date: \(ISO8601DateFormatter().string(from: Date()))\n"
         report += "OS: macOS \(ProcessInfo.processInfo.operatingSystemVersionString)\n\n"
 
@@ -545,7 +545,7 @@ final class BudsManager: NSObject, ObservableObject {
             }
         }
 
-        report += "\nActive Drivers in UnifiedBuds (\(devices.count)):\n"
+        report += "\nActive Drivers in UniBuds (\(devices.count)):\n"
         for (idx, devState) in devices.enumerated() {
             report += "[\(idx + 1)] \(devState.name) (\(devState.brand.rawValue))\n"
             report += "  Connection: \(devState.connection)\n"

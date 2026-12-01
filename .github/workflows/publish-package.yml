@@ -1,7 +1,7 @@
 # Publishes each release's DMG and zip to GitHub Packages (ghcr.io) as an OCI
-# artifact, so the repo's Packages section lists "unifiedbuds".
+# artifact, so the repo's Packages section lists "unibuds".
 #
-#   oras pull ghcr.io/amitdeb9/unifiedbuds:latest
+#   oras pull ghcr.io/amitdeb9/unibuds:latest
 name: Publish package
 
 on:
@@ -36,15 +36,15 @@ jobs:
         run: |
           version="${TAG#v}"
           owner="${GITHUB_REPOSITORY_OWNER,,}"
-          image="ghcr.io/$owner/unifiedbuds"
+          image="ghcr.io/$owner/unibuds"
           echo "${{ github.token }}" | oras login ghcr.io -u "${{ github.actor }}" --password-stdin
           cd dist
           oras push "$image:$version" \
-            --artifact-type application/vnd.unifiedbuds.macos-app \
+            --artifact-type application/vnd.unibuds.macos-app \
             --annotation "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
-            --annotation "org.opencontainers.image.description=UnifiedBuds macOS app: battery, ANC, EQ and touch controls for QCY, Nothing/CMF and realme earbuds" \
+            --annotation "org.opencontainers.image.description=UniBuds: battery, noise control, EQ and touch controls for wireless earbuds on macOS" \
             --annotation "org.opencontainers.image.licenses=MIT" \
             --annotation "org.opencontainers.image.version=$version" \
-            "UnifiedBuds.dmg:application/x-apple-diskimage" \
-            "UnifiedBuds-$version.zip:application/zip"
+            "UniBuds.dmg:application/x-apple-diskimage" \
+            "UniBuds-$version.zip:application/zip"
           oras tag "$image:$version" latest

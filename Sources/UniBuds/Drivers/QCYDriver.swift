@@ -63,7 +63,7 @@ final class QCYDriver: NSObject, EarbudDriver {
             central = CBCentralManager(delegate: self, queue: .main)
         } else if let central, central.state != .unknown, central.state != .resetting {
             // No state callback is coming, so don't sit on "connecting" forever.
-            state.connection = .failed("Bluetooth is off or not allowed for UnifiedBuds.")
+            state.connection = .failed("Bluetooth is off or not allowed for UniBuds.")
         }
     }
 
