@@ -1,18 +1,25 @@
 <div align="center">
 
-# UniBuds
+# <img src="docs/icon.png" width="48" align="center" alt=""> UniBuds
 
-**One menu bar app for every pair of wireless earbuds on your Mac.**
+## Your earbuds, on your Mac.
 
-Battery, noise control, EQ, touch controls and audio routing for QCY, Nothing, CMF, realme, OnePlus and more — without the phone app.
+### Battery, noise control, EQ and touch controls for wireless earbuds — no phone app needed.
 
-[![Latest release](https://img.shields.io/github/v/release/amitdeb9/unibuds?label=release)](https://github.com/amitdeb9/unibuds/releases/latest)
+Works with QCY, Nothing, CMF, realme, OPPO, OnePlus, Samsung, Sony, Soundcore, Xiaomi and boAt.
+
+[Download](https://github.com/amitdeb9/unibuds/releases/latest/download/UniBuds.dmg) · [Install](#install) · [Features](#features) · [Supported earbuds](#supported-earbuds) · [Command line](#command-line) · [Report a bug](https://github.com/amitdeb9/unibuds/issues/new/choose)
+
+[![Release](https://img.shields.io/github/v/release/amitdeb9/unibuds?label=release&color=2f6fed)](https://github.com/amitdeb9/unibuds/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/amitdeb9/unibuds/total?color=2f6fed)](https://github.com/amitdeb9/unibuds/releases)
 [![macOS 13+](https://img.shields.io/badge/macOS-13%2B-black?logo=apple)](#requirements)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![Swift](https://img.shields.io/badge/Swift-5.9-F05138?logo=swift&logoColor=white)](Package.swift)
+[![License: MIT](https://img.shields.io/github/license/amitdeb9/unibuds?color=2f6fed)](LICENSE)
+[![Stars](https://img.shields.io/github/stars/amitdeb9/unibuds?style=flat&color=2f6fed)](https://github.com/amitdeb9/unibuds/stargazers)
 
-[**Download**](https://github.com/amitdeb9/unibuds/releases/latest/download/UniBuds.dmg) · [Install](#install) · [Supported earbuds](#supported-earbuds) · [Report a bug](https://github.com/amitdeb9/unibuds/issues/new/choose)
+<br>
 
-<img src="docs/menu-bar.png" alt="UniBuds menu bar panel" width="340">
+<img src="docs/menu-bar.png" alt="UniBuds menu bar panel showing battery, sound output, noise control and equalizer" width="380">
 
 </div>
 
@@ -97,6 +104,10 @@ $UNIBUDS --diagnostics        # Bluetooth report for bug reports
 - **Controls stay greyed out.** Earbuds accept one control connection at a time. Close the manufacturer's phone app (QCY, Nothing X, realme Link), or turn off Bluetooth on your phone, then press reload.
 - **Earbuds won't connect.** They may be connected to another device, or still asleep in the case. Take them out of the case, disconnect them from your phone and press Connect — UniBuds keeps retrying for about a minute.
 - **Something else.** Copy the report from **Settings › About › Copy Bluetooth Debug Info** into a [bug report](https://github.com/amitdeb9/unibuds/issues/new/choose).
+
+## Contributing
+
+Bug reports, protocol captures for new models and pull requests are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Build from source
 
