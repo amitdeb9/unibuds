@@ -121,6 +121,14 @@ private struct EarbudsPage: View {
                     }
                 }
 
+                Section {
+                    TheaterSoundControl(compact: false)
+                } header: {
+                    Text("Spatial Sound")
+                } footer: {
+                    Text("Works on everything your Mac plays, on any output. macOS asks once for permission to process system audio.")
+                }
+
                 if !device.supportedEQPresets.isEmpty {
                     Section("Equalizer") { equalizer(device) }
                 }

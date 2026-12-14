@@ -218,6 +218,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Release the control channels, or macOS can keep them reserved for this
         // process after it exits and the next launch is refused.
         manager.closeAllChannels()
+        TheaterSound.shared.stop()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -230,6 +231,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         // Setup DistributedNotificationCenter for CLI / Apple Shortcuts integration
         setupIPC()
+
+        // Picks Theater Sound back up if it was on.
+        _ = TheaterSound.shared
 
         // Handle direct command-line arguments if passed
         handleCLIArguments()
@@ -415,11 +419,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// True when macOS started the app at login. loginwindow and the Dock are started by
+    /// launchd, so NSRunningApplication has no launch date for them; the Dock's process
+    /// start time (it starts with the user session) comes from the kernel instead.
     private var launchedAsLoginItem: Bool {
         guard LaunchAtLogin.isEnabled,
-              let loginWindow = NSRunningApplication.runningApplications(
-                withBundleIdentifier: "com.apple.loginwindow").first?.launchDate else { return false }
-        return Date().timeIntervalSince(loginWindow) < 120
+              let dock = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first
+        else { return false }
+        var info = kinfo_proc()
+        var size = MemoryLayout<kinfo_proc>.stride
+        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, dock.processIdentifier]
+        guard sysctl(&mib, UInt32(mib.count), &info, &size, nil, 0) == 0 else { return false }
+        let start = info.kp_proc.p_starttime
+        let sessionStart = Date(timeIntervalSince1970: Double(start.tv_sec) + Double(start.tv_usec) / 1_000_000)
+        return Date().timeIntervalSince(sessionStart) < 180
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -452,6 +465,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 extension AppDelegate: NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
-        NSApp.setActivationPolicy(.accessory)
+        // Back to a menu bar-only app once the window is gone. Switching while the
+        // window is still closing can leave the Dock icon behind, so wait a turn,
+        // and hand focus back so the Dock drops the tile right away.
+        DispatchQueue.main.async {
+            NSApp.setActivationPolicy(.accessory)
+            NSApp.hide(nil)
+        }
     }
 }

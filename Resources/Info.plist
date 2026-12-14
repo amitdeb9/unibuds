@@ -38,6 +38,8 @@
 	<string>13.0</string>
 	<key>LSUIElement</key>
 	<true/>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>Theater Sound processes your Mac's audio to give it a wider, cinema-style stereo sound.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>UniBuds connects to your earbuds to show battery levels and change noise control and EQ.</string>
 	<key>NSHighResolutionCapable</key>

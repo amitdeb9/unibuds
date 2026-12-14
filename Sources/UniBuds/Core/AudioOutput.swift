@@ -152,7 +152,7 @@ final class AudioOutput: ObservableObject {
         guard AudioObjectGetPropertyData(systemObject, &address, 0, nil, &size, &ids) == noErr else { return }
 
         devices = ids.compactMap { id in
-            guard Self.hasOutput(id), let name = Self.name(of: id) else { return nil }
+            guard Self.hasOutput(id), let name = Self.name(of: id), name != TheaterSound.deviceName else { return nil }
             return Device(id: id, name: name, isBuiltIn: Self.transport(of: id) == kAudioDeviceTransportTypeBuiltIn)
         }
 

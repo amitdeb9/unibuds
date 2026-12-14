@@ -409,6 +409,15 @@ struct DeviceControls: View {
                 }
             }
 
+            GlassCard {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("SURROUND")
+                        .font(.system(size: 9, weight: .bold, design: .rounded))
+                        .foregroundStyle(.secondary)
+                    TheaterSoundControl()
+                }
+            }
+
             // Equalizer Card (Cleanly hidden if unsupported)
             if !device.supportedEQPresets.isEmpty {
                 GlassCard {
@@ -740,6 +749,61 @@ struct LaunchAtLoginControl: View {
     private func sync() {
         enabled = LaunchAtLogin.isEnabled || LaunchAtLogin.needsApproval
         needsApproval = LaunchAtLogin.needsApproval
+    }
+}
+
+/// Spatial Sound switch; the mode picker and strength slider show only while it's on.
+struct TheaterSoundControl: View {
+    var compact = true
+    @ObservedObject private var theater = TheaterSound.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Toggle(isOn: $theater.isEnabled) {
+                Label("Spatial Sound", systemImage: "dot.radiowaves.left.and.right")
+                    .font(compact ? .system(size: 11, weight: .medium, design: .rounded) : .body)
+            }
+            .toggleStyle(.switch)
+            .controlSize(compact ? .mini : .regular)
+            .disabled(!TheaterSound.isSupported)
+
+            if theater.isEnabled {
+                Picker("", selection: $theater.mode) {
+                    ForEach(TheaterSound.Mode.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .controlSize(compact ? .small : .regular)
+
+                Text(theater.mode.summary)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                HStack(spacing: 6) {
+                    Image(systemName: "speaker.wave.1").foregroundStyle(.secondary)
+                    Slider(value: $theater.strength, in: 0...1)
+                        .controlSize(compact ? .mini : .regular)
+                    Image(systemName: "speaker.wave.3").foregroundStyle(.secondary)
+                }
+                .font(.caption2)
+            }
+            if let problem = theater.problem {
+                Text(problem)
+                    .font(.caption2)
+                    .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+                if theater.needsPermission {
+                    Button("Open Privacy Settings") { theater.openPrivacySettings() }
+                        .buttonStyle(.link)
+                        .font(.caption2)
+                }
+            } else if !TheaterSound.isSupported {
+                Text("Needs macOS 14.2 or later.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+        }
     }
 }
 
