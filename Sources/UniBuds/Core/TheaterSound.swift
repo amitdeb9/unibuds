@@ -208,6 +208,7 @@ final class TheaterSound: ObservableObject {
         try check(AudioDeviceCreateIOProcIDWithBlock(&procID, aggregateID, nil) { _, input, _, output, _ in
             renderer.process(input: input, output: output)
         }, "Couldn't start audio processing")
+        disableOutputDeviceInputs(outputID: outputID)
         try check(AudioDeviceStart(aggregateID, procID), "Couldn't start audio processing")
 
         // A new sample rate (Bluetooth switching to headset mode) or the output going
@@ -229,7 +230,43 @@ final class TheaterSound: ObservableObject {
         var formatAddress = Self.address(kAudioTapPropertyFormat)
         AudioObjectGetPropertyData(tapID, &formatAddress, 0, nil, &formatSize, &format)
         let system = ProcessInfo.processInfo.operatingSystemVersionString
-        connectionLog.info("theater sound on \(outputUID, privacy: .public) at \(sampleRate) Hz; tap \(format.mSampleRate) Hz × \(format.mChannelsPerFrame) ch, flags \(format.mFormatFlags); \(system, privacy: .public)")
+        connectionLog.notice("theater sound on \(outputUID, privacy: .public) at \(sampleRate) Hz; tap \(format.mSampleRate) Hz × \(format.mChannelsPerFrame) ch, flags \(format.mFormatFlags); \(system, privacy: .public)")
+    }
+
+    /// The aggregate carries every stream of the output device, including the earbuds'
+    /// microphone. Running it would switch Bluetooth earbuds into headset (HFP) mode:
+    /// 16 kHz, low-quality sound. Tell the HAL this IOProc only reads the tap's input
+    /// streams, so the earbuds' microphone stays off and they keep high-quality audio.
+    private func disableOutputDeviceInputs(outputID: AudioDeviceID) {
+        guard let procID else { return }
+        let deviceInputs = Self.streamCount(of: outputID, scope: kAudioObjectPropertyScopeInput)
+        let aggregateInputs = Self.streamCount(of: aggregateID, scope: kAudioObjectPropertyScopeInput)
+        guard deviceInputs > 0, aggregateInputs > deviceInputs else { return }
+        // AudioHardwareIOProcStreamUsage: the IOProc, a stream count, then one on/off flag per stream.
+        let flagsOffset = MemoryLayout<UnsafeMutableRawPointer>.size + MemoryLayout<UInt32>.size
+        let size = flagsOffset + MemoryLayout<UInt32>.size * aggregateInputs
+        let usage = UnsafeMutableRawPointer.allocate(byteCount: size, alignment: MemoryLayout<UnsafeMutableRawPointer>.alignment)
+        defer { usage.deallocate() }
+        usage.storeBytes(of: unsafeBitCast(procID, to: UnsafeMutableRawPointer.self), as: UnsafeMutableRawPointer.self)
+        usage.storeBytes(of: UInt32(aggregateInputs), toByteOffset: MemoryLayout<UnsafeMutableRawPointer>.size, as: UInt32.self)
+        for stream in 0..<aggregateInputs {
+            // The output device's own input streams come first; the tap's come last.
+            let on: UInt32 = stream < deviceInputs ? 0 : 1
+            usage.storeBytes(of: on, toByteOffset: flagsOffset + stream * MemoryLayout<UInt32>.size, as: UInt32.self)
+        }
+        var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyIOProcStreamUsage,
+                                                 mScope: kAudioObjectPropertyScopeInput,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        let status = AudioObjectSetPropertyData(aggregateID, &address, 0, nil, UInt32(size), usage)
+        connectionLog.notice("theater sound: \(deviceInputs) of \(aggregateInputs) input streams belong to the output device; turned off (\(status))")
+    }
+
+    private static func streamCount(of device: AudioObjectID, scope: AudioObjectPropertyScope) -> Int {
+        var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyStreams, mScope: scope,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(device, &address, 0, nil, &size) == noErr else { return 0 }
+        return Int(size) / MemoryLayout<AudioStreamID>.size
     }
 
     /// If the audio callbacks stop arriving, the tap may be muting the Mac with nothing
@@ -267,7 +304,7 @@ final class TheaterSound: ObservableObject {
     private func checkHealth(_ renderer: SpatialRenderer) {
         if !loggedLayout, renderer.callbacks.pointee > 50 {
             loggedLayout = true
-            connectionLog.info("theater sound input: \(renderer.inputLayout[0]) buffers, \(renderer.inputLayout[1]) channels in the last, heard audio: \(renderer.heardInput.pointee)")
+            connectionLog.notice("theater sound input: \(renderer.inputLayout[0]) buffers, \(renderer.inputLayout[1]) channels in the last, heard audio: \(renderer.heardInput.pointee)")
         }
         if renderer.renderBroken.pointee {
             connectionLog.error("theater sound: spatial engine rendered silence; switching off")

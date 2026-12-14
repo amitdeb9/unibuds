@@ -34,6 +34,8 @@ final class SpatialRenderer: @unchecked Sendable {
     let heardInput: UnsafeMutablePointer<Bool>
     let renderBroken: UnsafeMutablePointer<Bool>
     let inputLayout: UnsafeMutablePointer<Int32>
+    /// Samples that came out NaN or infinite and were replaced; should stay 0.
+    let invalidSamples: UnsafeMutablePointer<UInt64>
     private var silentRenderFrames = 0
 
     static let maxFrames = 4096
@@ -80,6 +82,7 @@ final class SpatialRenderer: @unchecked Sendable {
         heardInput = .allocate(capacity: 1); heardInput.initialize(to: false)
         renderBroken = .allocate(capacity: 1); renderBroken.initialize(to: false)
         inputLayout = .allocate(capacity: 2); inputLayout.initialize(repeating: 0, count: 2)
+        invalidSamples = .allocate(capacity: 1); invalidSamples.initialize(to: 0)
 
         let rate = Float(sampleRate)
         crossover = 1 - expf(-2 * .pi * 120 / rate)
@@ -145,7 +148,7 @@ final class SpatialRenderer: @unchecked Sendable {
     deinit {
         engine.stop()
         strength.deallocate(); mode.deallocate(); callbacks.deallocate()
-        heardInput.deallocate(); renderBroken.deallocate(); inputLayout.deallocate()
+        heardInput.deallocate(); renderBroken.deallocate(); inputLayout.deallocate(); invalidSamples.deallocate()
         renderedL.deallocate(); renderedR.deallocate(); sub.deallocate()
         rendered.unsafeMutablePointer.deallocate()
     }
@@ -251,6 +254,8 @@ final class SpatialRenderer: @unchecked Sendable {
                 if source < inFrames, let inL, let inR {
                     l = inL[source * inStride]
                     r = inR[source * inStride]
+                    if !l.isFinite { l = 0 }
+                    if !r.isFinite { r = 0 }
                 }
                 inputPeak = max(inputPeak, abs(l), abs(r))
                 lowL += (l - lowL) * crossover
@@ -269,8 +274,11 @@ final class SpatialRenderer: @unchecked Sendable {
             // Guard against an engine that renders silence on some macOS versions:
             // after 1.5 s of silent output for audible input, play the plain signal.
             if result == .success, inputPeak > 1e-4 {
+                // NaN or infinity counts as silence: it's just as unplayable.
                 var renderedPeak: Float = 0
-                for frame in 0..<count { renderedPeak = max(renderedPeak, abs(renderedL[frame]), abs(renderedR[frame])) }
+                for frame in 0..<count where renderedL[frame].isFinite && renderedR[frame].isFinite {
+                    renderedPeak = max(renderedPeak, abs(renderedL[frame]), abs(renderedR[frame]))
+                }
                 silentRenderFrames = renderedPeak < 1e-7 ? silentRenderFrames + count : 0
                 if silentRenderFrames > Int(sampleRate * 1.5) { renderBroken.pointee = true }
             }
@@ -286,6 +294,18 @@ final class SpatialRenderer: @unchecked Sendable {
                     for stage in 0..<curve.count {
                         outL = voiceL[stage].run(outL, curve[stage])
                         outR = voiceR[stage].run(outR, curve[stage])
+                    }
+                    if !outL.isFinite || !outR.isFinite {
+                        // A bad sample would stick in the filters' state and silence
+                        // everything after it: reset them and play this frame plain.
+                        voiceL = [Biquad(), Biquad(), Biquad()]
+                        voiceR = [Biquad(), Biquad(), Biquad()]
+                        invalidSamples.pointee &+= 1
+                        outL = 0; outR = 0
+                        if source < inFrames, let inL, let inR {
+                            outL = inL[source * inStride]
+                            outR = inR[source * inStride]
+                        }
                     }
                 } else if source < inFrames, let inL, let inR {
                     // The renderer hiccuped: play the plain signal rather than a gap.
@@ -446,7 +466,15 @@ private struct Biquad {
     struct Coefficients {
         var b0: Float, b1: Float, b2: Float, a1: Float, a2: Float
 
+        /// Passes the signal unchanged; used when a band sits too close to Nyquist.
+        static let identity = Coefficients(b0: 1, b1: 0, b2: 0, a1: 0, a2: 0)
+
+        /// A band at or above ~0.45 × the sample rate can't be built (a 10 kHz shelf at a
+        /// 16 kHz headset rate blew up into NaN and silenced the output), so skip it.
+        private static func fits(_ frequency: Float, _ rate: Float) -> Bool { frequency < rate * 0.45 }
+
         static func peak(_ frequency: Float, _ gain: Float, _ q: Float, _ rate: Float) -> Coefficients {
+            guard fits(frequency, rate) else { return identity }
             let a = powf(10, gain / 40), w = 2 * Float.pi * frequency / rate
             let alpha = sinf(w) / (2 * q), c = cosf(w), a0 = 1 + alpha / a
             return Coefficients(b0: (1 + alpha * a) / a0, b1: -2 * c / a0, b2: (1 - alpha * a) / a0,
@@ -454,6 +482,7 @@ private struct Biquad {
         }
 
         static func highShelf(_ frequency: Float, _ gain: Float, _ rate: Float) -> Coefficients {
+            guard fits(frequency, rate) else { return identity }
             let a = powf(10, gain / 40), w = 2 * Float.pi * frequency / rate
             let alpha = sinf(w) / 2 * sqrtf(2), c = cosf(w), s = 2 * sqrtf(a) * alpha
             let a0 = (a + 1) - (a - 1) * c + s
@@ -496,6 +525,8 @@ private struct Limiter {
 
     @inline(__always)
     mutating func run(_ left: inout Float, _ right: inout Float) {
+        if !left.isFinite { left = 0 }
+        if !right.isFinite { right = 0 }
         let peak = max(abs(left), abs(right))
         if peak >= envelope {
             envelope = peak
