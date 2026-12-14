@@ -60,11 +60,12 @@ final class QCYJieLiDriver: EarbudDriver {
     ])
 
     /// Presets as dB offsets on factory bands 2…8 (43, 150, 455, 3k, 5.6k, 8.8k, 13.5k Hz).
-    /// The factory curve cuts 150 Hz by ~11 dB, so the bass presets lift it hard.
+    /// The bass presets lift the broad 43 Hz band for deep bass and leave 150–455 Hz
+    /// mostly alone: boosting there made them boomy and muddy rather than deeper.
     private static let presetOffsets: [(EQPreset, [Int16])] = [
         (EQPreset(id: 0, name: "Default"), [0, 0, 0, 0, 0, 0, 0]),
-        (EQPreset(id: 1, name: "Bass Boost"), [6, 8, 2, 0, 0, 0, 0]),
-        (EQPreset(id: 7, name: "Extra Bass"), [9, 12, 4, 0, 0, -1, 0]),
+        (EQPreset(id: 1, name: "Bass Boost"), [7, 1, -1, 0, 0, 0, 0]),   // ≈ +7 dB at 40 Hz
+        (EQPreset(id: 7, name: "Extra Bass"), [10, 3, -2, 0, 0, 0, 0]),  // ≈ +10 dB at 40 Hz
         (EQPreset(id: 2, name: "Treble Boost"), [-2, -2, 0, 3, 6, 6, 7]),
         (EQPreset(id: 3, name: "Vocal"), [-3, 0, 2, 4, 4, -1, -2]),
         (EQPreset(id: 4, name: "Rock"), [5, 6, -1, 2, 4, 2, 3]),
@@ -85,13 +86,62 @@ final class QCYJieLiDriver: EarbudDriver {
         for (i, offset) in offsets.enumerated() {
             curve.bands[i + 1].gain = max(-1200, min(1200, curve.bands[i + 1].gain + offset * 100))
         }
-        // Lower the master gain by half of how far the loudest band now exceeds the
-        // factory curve's loudest band: the factory master already leaves -8.5 dB of
-        // headroom, and taking back the whole boost made presets barely audible.
-        let factoryPeak = factoryCurve.bands.map(\.gain).max() ?? 0
-        let peak = curve.bands.map(\.gain).max() ?? 0
-        curve.masterGain -= max(0, peak - factoryPeak) / 2
+        // Keep the curve's real peak (all bands combined, master included) at -0.5 dBFS
+        // so no preset drives the buds' DSP into clipping. Band gains alone understate
+        // it, since overlapping bands add up; the factory tuning peaks at -3.2 dBFS,
+        // so presets may use that spare room instead of all turning quieter.
+        let ceiling = -0.5
+        let level = peakResponse(of: curve) + Double(curve.masterGain) / 100
+        curve.masterGain -= Int16(max(0, ((level - ceiling) * 100).rounded(.up)))
         return curve
+    }
+
+    /// The loudest point of the curve's combined response (dB, master gain excluded),
+    /// from the standard RBJ biquads the buds implement, sampled 20 Hz–20 kHz.
+    private static func peakResponse(of curve: Curve) -> Double {
+        let sampleRate = 48_000.0
+        var peak = -Double.infinity
+        for step in 0...240 {
+            let frequency = 20 * pow(1000, Double(step) / 240)
+            let w = 2 * Double.pi * frequency / sampleRate
+            var magnitude = 0.0
+            for band in curve.bands {
+                magnitude += response(of: band, at: w, sampleRate: sampleRate)
+            }
+            peak = max(peak, magnitude)
+        }
+        return peak
+    }
+
+    /// One band's gain in dB at angular frequency `w` (types: 2 peaking, 3 high shelf, 4 low shelf).
+    private static func response(of band: Band, at w: Double, sampleRate: Double) -> Double {
+        let a = pow(10, Double(band.gain) / 100 / 40)
+        let w0 = 2 * Double.pi * Double(band.frequency) / sampleRate
+        let alpha = sin(w0) / (2 * Double(band.q) / 100)
+        let c = cos(w0), sqrtA = a.squareRoot()
+        let b: [Double], d: [Double]
+        switch band.type {
+        case 4:
+            b = [a * ((a + 1) - (a - 1) * c + 2 * sqrtA * alpha), 2 * a * ((a - 1) - (a + 1) * c),
+                 a * ((a + 1) - (a - 1) * c - 2 * sqrtA * alpha)]
+            d = [(a + 1) + (a - 1) * c + 2 * sqrtA * alpha, -2 * ((a - 1) + (a + 1) * c),
+                 (a + 1) + (a - 1) * c - 2 * sqrtA * alpha]
+        case 3:
+            b = [a * ((a + 1) + (a - 1) * c + 2 * sqrtA * alpha), -2 * a * ((a - 1) + (a + 1) * c),
+                 a * ((a + 1) + (a - 1) * c - 2 * sqrtA * alpha)]
+            d = [(a + 1) - (a - 1) * c + 2 * sqrtA * alpha, 2 * ((a - 1) - (a + 1) * c),
+                 (a + 1) - (a - 1) * c - 2 * sqrtA * alpha]
+        default:
+            b = [1 + alpha * a, -2 * c, 1 - alpha * a]
+            d = [1 + alpha / a, -2 * c, 1 - alpha / a]
+        }
+        // |H(e^jw)|² for a biquad, written out with cos/sin to avoid complex numbers.
+        func power(_ k: [Double]) -> Double {
+            let re = k[0] + k[1] * cos(w) + k[2] * cos(2 * w)
+            let im = -k[1] * sin(w) - k[2] * sin(2 * w)
+            return re * re + im * im
+        }
+        return 10 * log10(power(b) / power(d))
     }
 
     private func curve(for preset: EQPreset) -> Curve? {

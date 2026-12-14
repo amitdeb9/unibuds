@@ -11,8 +11,10 @@ import CoreAudio
 ///   in a hall.
 /// - 4D: the theater layout slowly circling the head while it rises and falls.
 ///
-/// Bass below ~120 Hz skips the HRTF and goes to both ears directly so it stays tight,
-/// and a look-ahead limiter keeps loud masters clean instead of clipping them.
+/// Bass below ~120 Hz skips the HRTF and goes to both ears directly so it stays tight
+/// (never boosted: the earbuds' own EQ does that), a per-mode voicing EQ evens out the
+/// HRTF's coloration so the sound stays clear, and a look-ahead limiter keeps loud
+/// masters clean instead of clipping them.
 /// `process` runs on the audio thread: it never allocates or locks.
 final class SpatialRenderer: @unchecked Sendable {
     enum Mode: Int32 {
@@ -54,6 +56,10 @@ final class SpatialRenderer: @unchecked Sendable {
 
     private var limiter: Limiter
     private var appliedMode: Mode?
+    /// Voicing per mode (index = Mode.rawValue), two biquads per channel.
+    private let voicing: [[Biquad.Coefficients]]
+    private var voiceL = [Biquad(), Biquad(), Biquad()]
+    private var voiceR = [Biquad(), Biquad(), Biquad()]
 
     init(sampleRate: Double, strength: Float, mode: Mode) throws {
         self.sampleRate = Float(sampleRate)
@@ -73,6 +79,13 @@ final class SpatialRenderer: @unchecked Sendable {
         topL = Decorrelator(sampleRate: rate, predelay: 10, stages: [3.9, 6.6, 9.4])
         topR = Decorrelator(sampleRate: rate, predelay: 11, stages: [4.3, 7.1, 10.2])
         limiter = Limiter(sampleRate: rate)
+        // Measured against the input with music-like noise: the HRTF lifts ~4 kHz (the
+        // ear-canal resonance) and the lower mids a little, and dulls the top octave.
+        voicing = [
+            [.peak(300, -2.4, 0.9, rate), .peak(4000, -3.2, 1.4, rate), .highShelf(10_000, -0.5, rate)],
+            [.peak(400, -0.8, 0.9, rate), .peak(4000, -1.8, 1.4, rate), .highShelf(10_000, 0.8, rate)],
+            [.peak(400, -1.3, 0.9, rate), .peak(4000, -2.3, 1.4, rate), .highShelf(10_000, 0, rate)],
+        ]
 
         let feeds = FeedStore(speakers: Self.speakerCount, frames: Self.maxFrames)
         self.feeds = feeds
@@ -139,7 +152,8 @@ final class SpatialRenderer: @unchecked Sendable {
         let k = min(max(strength.pointee, 0), 1)
         if mode != appliedMode {
             appliedMode = mode
-            environment.reverbParameters.loadFactoryReverbPreset(mode == .dualStereo ? .mediumRoom : .mediumHall)
+            // Cinemas are acoustically dry: a room adds size without washing out detail.
+            environment.reverbParameters.loadFactoryReverbPreset(mode == .dualStereo ? .smallRoom : .largeRoom)
         }
         // (azimuth, elevation) in degrees; + azimuth is to the right.
         let layout: [(Float, Float)]
@@ -164,9 +178,9 @@ final class SpatialRenderer: @unchecked Sendable {
             // The centre stays dry so voices are crisp; the rest share the room.
             let room: Float
             switch mode {
-            case .dualStereo: room = 0.04 + 0.16 * k
-            case .theater: room = 0.12 + 0.38 * k
-            case .fourD: room = 0.06 + 0.26 * k
+            case .dualStereo: room = 0.03 + 0.12 * k
+            case .theater: room = 0.06 + 0.22 * k
+            case .fourD: room = 0.05 + 0.18 * k
             }
             node.reverbBlend = index == Speaker.centre ? room * 0.3 : room
         }
@@ -201,14 +215,17 @@ final class SpatialRenderer: @unchecked Sendable {
 
         let mode = Mode(rawValue: self.mode.pointee) ?? .theater
         let k = min(max(strength.pointee, 0), 1)
-        let bass = 1 + 0.6 * k // up to +4 dB below 120 Hz
         // Same loudness as the original at normal listening levels (measured).
         let makeup: Float
         switch mode {
-        case .dualStereo: makeup = 0.7
-        case .theater: makeup = 0.75
-        case .fourD: makeup = 0.74
+        case .dualStereo: makeup = 0.82
+        case .theater: makeup = 0.8
+        case .fourD: makeup = 0.82
         }
+
+        // Spreading sound around the head thins the deep bass a little as strength goes
+        // up; this only brings it back to the original level, it never boosts.
+        let bassMatch: Float = mode == .dualStereo ? 1 + 0.15 * k : 1 + 0.4 * k
 
         var done = 0
         while done < frames {
@@ -222,7 +239,7 @@ final class SpatialRenderer: @unchecked Sendable {
                 }
                 lowL += (l - lowL) * crossover
                 lowR += (r - lowR) * crossover
-                sub[frame] = (lowL + lowR) * 0.5 * bass
+                sub[frame] = (lowL + lowR) * 0.5 * bassMatch
                 let highL = l - lowL, highR = r - lowR
                 let mid = (highL + highR) * 0.5
                 feed(mode: mode, k: k, frame: frame, left: highL, right: highR, mid: mid)
@@ -240,6 +257,11 @@ final class SpatialRenderer: @unchecked Sendable {
                 if spatial {
                     outL = (renderedL[frame] + sub[frame]) * makeup
                     outR = (renderedR[frame] + sub[frame]) * makeup
+                    let curve = voicing[Int(mode.rawValue)]
+                    for stage in 0..<curve.count {
+                        outL = voiceL[stage].run(outL, curve[stage])
+                        outR = voiceR[stage].run(outR, curve[stage])
+                    }
                 } else if source < inFrames, let inL, let inR {
                     // The renderer hiccuped: play the plain signal rather than a gap.
                     outL = inL[source * inStride]
@@ -391,6 +413,39 @@ private final class Decorrelator: @unchecked Sendable {
             x = y
         }
         return x
+    }
+}
+
+/// Transposed direct form II biquad; coefficients from the RBJ audio EQ cookbook.
+private struct Biquad {
+    struct Coefficients {
+        var b0: Float, b1: Float, b2: Float, a1: Float, a2: Float
+
+        static func peak(_ frequency: Float, _ gain: Float, _ q: Float, _ rate: Float) -> Coefficients {
+            let a = powf(10, gain / 40), w = 2 * Float.pi * frequency / rate
+            let alpha = sinf(w) / (2 * q), c = cosf(w), a0 = 1 + alpha / a
+            return Coefficients(b0: (1 + alpha * a) / a0, b1: -2 * c / a0, b2: (1 - alpha * a) / a0,
+                                a1: -2 * c / a0, a2: (1 - alpha / a) / a0)
+        }
+
+        static func highShelf(_ frequency: Float, _ gain: Float, _ rate: Float) -> Coefficients {
+            let a = powf(10, gain / 40), w = 2 * Float.pi * frequency / rate
+            let alpha = sinf(w) / 2 * sqrtf(2), c = cosf(w), s = 2 * sqrtf(a) * alpha
+            let a0 = (a + 1) - (a - 1) * c + s
+            return Coefficients(b0: a * ((a + 1) + (a - 1) * c + s) / a0, b1: -2 * a * ((a - 1) + (a + 1) * c) / a0,
+                                b2: a * ((a + 1) + (a - 1) * c - s) / a0, a1: 2 * ((a - 1) - (a + 1) * c) / a0,
+                                a2: ((a + 1) - (a - 1) * c - s) / a0)
+        }
+    }
+
+    private var z1: Float = 0, z2: Float = 0
+
+    @inline(__always)
+    mutating func run(_ x: Float, _ k: Coefficients) -> Float {
+        let y = k.b0 * x + z1
+        z1 = k.b1 * x - k.a1 * y + z2
+        z2 = k.b2 * x - k.a2 * y
+        return y
     }
 }
 
