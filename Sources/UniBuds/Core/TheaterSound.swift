@@ -33,7 +33,7 @@ final class TheaterSound: ObservableObject {
             }
         }
 
-        var dspMode: TheaterDSP.Mode {
+        var dspMode: SpatialRenderer.Mode {
             switch self {
             case .dualStereo: return .dualStereo
             case .theater: return .theater
@@ -52,14 +52,17 @@ final class TheaterSound: ObservableObject {
     @Published var mode: Mode {
         didSet {
             UserDefaults.standard.set(mode.rawValue, forKey: "theaterSoundMode")
-            dsp?.mode.pointee = mode.dspMode.rawValue
+            renderer?.mode.pointee = mode.dspMode.rawValue
+            renderer?.place(rotation: rotation)
+            updateMotion()
         }
     }
     /// 0...1: how far the sound spreads around you and how big the room feels.
     @Published var strength: Double {
         didSet {
             UserDefaults.standard.set(strength, forKey: "theaterSoundStrength")
-            dsp?.strength.pointee = Float(strength)
+            renderer?.strength.pointee = Float(strength)
+            renderer?.place(rotation: rotation)
         }
     }
     /// Why Theater Sound isn't running while switched on, if anything went wrong.
@@ -77,7 +80,10 @@ final class TheaterSound: ObservableObject {
     private var aggregateID = AudioObjectID(kAudioObjectUnknown)
     private var outputID = AudioObjectID(kAudioObjectUnknown)
     private var procID: AudioDeviceIOProcID?
-    private var dsp: TheaterDSP?
+    private var renderer: SpatialRenderer?
+    /// 4D: where the speaker ring has turned to, and the timer turning it.
+    private var rotation: Float = 0
+    private var motion: Timer?
     private var pendingRestart: DispatchWorkItem?
     private var outputListener: AudioObjectPropertyListenerBlock?
     private static let outputSelectors = [kAudioDevicePropertyDeviceIsAlive,
@@ -194,10 +200,10 @@ final class TheaterSound: ObservableObject {
                   "Couldn't open the sound output")
 
         let sampleRate = (try? read(kAudioDevicePropertyNominalSampleRate, of: aggregateID, as: Float64.self)) ?? 48_000
-        let dsp = TheaterDSP(sampleRate: Float(sampleRate), strength: Float(strength), mode: mode.dspMode)
-        self.dsp = dsp
+        let renderer = try SpatialRenderer(sampleRate: sampleRate, strength: Float(strength), mode: mode.dspMode)
+        self.renderer = renderer
         try check(AudioDeviceCreateIOProcIDWithBlock(&procID, aggregateID, nil) { _, input, _, output, _ in
-            dsp.process(input: input, output: output)
+            renderer.process(input: input, output: output)
         }, "Couldn't start audio processing")
         try check(AudioDeviceStart(aggregateID, procID), "Couldn't start audio processing")
 
@@ -212,6 +218,7 @@ final class TheaterSound: ObservableObject {
             AudioObjectAddPropertyListenerBlock(outputID, &address, .main, listener)
         }
         startWatchdog()
+        updateMotion()
         connectionLog.info("theater sound on \(outputUID, privacy: .public) at \(sampleRate) Hz")
     }
 
@@ -221,8 +228,8 @@ final class TheaterSound: ObservableObject {
         lastCallbacks = 0
         watchdog = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, let dsp = self.dsp else { return }
-                let count = dsp.callbacks.pointee
+                guard let self, let renderer = self.renderer else { return }
+                let count = renderer.callbacks.pointee
                 defer { self.lastCallbacks = count }
                 if count != self.lastCallbacks {
                     self.stalls = 0
@@ -241,8 +248,30 @@ final class TheaterSound: ObservableObject {
         }
     }
 
+    /// 4D turns the speaker ring once every 12 seconds; the other modes hold still.
+    private func updateMotion() {
+        motion?.invalidate()
+        motion = nil
+        guard renderer != nil, mode == .fourD else {
+            rotation = 0
+            renderer?.place(rotation: 0)
+            return
+        }
+        let step: TimeInterval = 1 / 60
+        motion = Timer.scheduledTimer(withTimeInterval: step, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, let renderer = self.renderer else { return }
+                self.rotation = remainderf(self.rotation + 2 * .pi * Float(step) / 12, 4 * .pi)
+                renderer.place(rotation: self.rotation)
+            }
+        }
+        RunLoop.main.add(motion!, forMode: .common)
+    }
+
     /// Tears the chain down; system audio goes straight to the output again.
     func stop() {
+        motion?.invalidate()
+        motion = nil
         watchdog?.invalidate()
         watchdog = nil
         if let outputListener {
@@ -265,7 +294,7 @@ final class TheaterSound: ObservableObject {
             if #available(macOS 14.2, *) { AudioHardwareDestroyProcessTap(tapID) }
             tapID = AudioObjectID(kAudioObjectUnknown)
         }
-        dsp = nil
+        renderer = nil
     }
 
     // MARK: CoreAudio helpers
