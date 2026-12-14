@@ -79,6 +79,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let audio = AudioOutput()
     let mouse = MouseManager()
     private var window: NSWindow?
+    /// The app that was in front before the window opened; it gets focus back on close.
+    private var previousApp: NSRunningApplication?
 
     override init() {
         super.init()
@@ -455,6 +457,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             window.delegate = self
             self.window = window
         }
+        if let front = NSWorkspace.shared.frontmostApplication, front != .current {
+            previousApp = front
+        }
         // A menu bar app has no Dock icon; give it one while the window is open so
         // it shows in the Dock and the app switcher like a normal app.
         NSApp.setActivationPolicy(.regular)
@@ -468,9 +473,26 @@ extension AppDelegate: NSWindowDelegate {
         // Back to a menu bar-only app once the window is gone. Switching while the
         // window is still closing can leave the Dock icon behind, so wait a turn,
         // and hand focus back so the Dock drops the tile right away.
-        DispatchQueue.main.async {
-            NSApp.setActivationPolicy(.accessory)
+        DispatchQueue.main.async { [weak self] in self?.leaveDock() }
+    }
+
+    /// Drops the Dock icon. Some macOS versions keep the tile while the app is still
+    /// frontmost, so focus goes back to the previous app, and the switch is repeated
+    /// shortly after in case the first one didn't take.
+    private func leaveDock() {
+        guard window?.isVisible != true else { return }
+        NSApp.setActivationPolicy(.accessory)
+        if let previousApp, !previousApp.isTerminated {
+            previousApp.activate()
+        } else {
             NSApp.hide(nil)
+        }
+        previousApp = nil
+        for delay in [0.3, 1.0] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                guard self?.window?.isVisible != true, NSApp.activationPolicy() != .accessory else { return }
+                NSApp.setActivationPolicy(.accessory)
+            }
         }
     }
 }

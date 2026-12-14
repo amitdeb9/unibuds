@@ -27,6 +27,14 @@ final class SpatialRenderer: @unchecked Sendable {
     let mode: UnsafeMutablePointer<Int32>
     /// Counts audio callbacks, so the owner can tell when the device stalls.
     let callbacks: UnsafeMutablePointer<UInt64>
+    /// Health, read by the owner's watchdog. `heardInput`: the tap has delivered any
+    /// non-silent audio yet (if not, macOS may not be sharing the Mac's audio).
+    /// `renderBroken`: the spatial engine gave silence for real input, so the plain
+    /// signal is playing instead. `inputLayout`: buffers × channels of the tap input.
+    let heardInput: UnsafeMutablePointer<Bool>
+    let renderBroken: UnsafeMutablePointer<Bool>
+    let inputLayout: UnsafeMutablePointer<Int32>
+    private var silentRenderFrames = 0
 
     static let maxFrames = 4096
     private static let speakerCount = 9
@@ -69,6 +77,9 @@ final class SpatialRenderer: @unchecked Sendable {
         self.mode.initialize(to: mode.rawValue)
         callbacks = .allocate(capacity: 1)
         callbacks.initialize(to: 0)
+        heardInput = .allocate(capacity: 1); heardInput.initialize(to: false)
+        renderBroken = .allocate(capacity: 1); renderBroken.initialize(to: false)
+        inputLayout = .allocate(capacity: 2); inputLayout.initialize(repeating: 0, count: 2)
 
         let rate = Float(sampleRate)
         crossover = 1 - expf(-2 * .pi * 120 / rate)
@@ -134,6 +145,7 @@ final class SpatialRenderer: @unchecked Sendable {
     deinit {
         engine.stop()
         strength.deallocate(); mode.deallocate(); callbacks.deallocate()
+        heardInput.deallocate(); renderBroken.deallocate(); inputLayout.deallocate()
         renderedL.deallocate(); renderedR.deallocate(); sub.deallocate()
         rendered.unsafeMutablePointer.deallocate()
     }
@@ -212,6 +224,8 @@ final class SpatialRenderer: @unchecked Sendable {
             inR = r.assumingMemoryBound(to: Float.self)
             inFrames = Int(inputs[inputs.count - 1].mDataByteSize) / MemoryLayout<Float>.size
         }
+        inputLayout[0] = Int32(inputs.count)
+        inputLayout[1] = Int32(inputs.last?.mNumberChannels ?? 0)
 
         let mode = Mode(rawValue: self.mode.pointee) ?? .theater
         let k = min(max(strength.pointee, 0), 1)
@@ -230,6 +244,7 @@ final class SpatialRenderer: @unchecked Sendable {
         var done = 0
         while done < frames {
             let count = min(frames - done, Self.maxFrames)
+            var inputPeak: Float = 0
             for frame in 0..<count {
                 let source = done + frame
                 var l: Float = 0, r: Float = 0
@@ -237,6 +252,7 @@ final class SpatialRenderer: @unchecked Sendable {
                     l = inL[source * inStride]
                     r = inR[source * inStride]
                 }
+                inputPeak = max(inputPeak, abs(l), abs(r))
                 lowL += (l - lowL) * crossover
                 lowR += (r - lowR) * crossover
                 sub[frame] = (lowL + lowR) * 0.5 * bassMatch
@@ -249,7 +265,16 @@ final class SpatialRenderer: @unchecked Sendable {
             rendered[1].mDataByteSize = UInt32(count * MemoryLayout<Float>.size)
             var status = noErr
             let result = renderBlock(AVAudioFrameCount(count), rendered.unsafeMutablePointer, &status)
-            let spatial = result == .success
+            if inputPeak > 0 { heardInput.pointee = true }
+            // Guard against an engine that renders silence on some macOS versions:
+            // after 1.5 s of silent output for audible input, play the plain signal.
+            if result == .success, inputPeak > 1e-4 {
+                var renderedPeak: Float = 0
+                for frame in 0..<count { renderedPeak = max(renderedPeak, abs(renderedL[frame]), abs(renderedR[frame])) }
+                silentRenderFrames = renderedPeak < 1e-7 ? silentRenderFrames + count : 0
+                if silentRenderFrames > Int(sampleRate * 1.5) { renderBroken.pointee = true }
+            }
+            let spatial = result == .success && !renderBroken.pointee
 
             for frame in 0..<count {
                 let source = done + frame

@@ -29,7 +29,18 @@ if [ "$(git rev-parse HEAD)" != "$(git rev-parse @{u})" ]; then
     exit 1
 fi
 
+# Every release must carry the same signing identity, or users lose their
+# Bluetooth and system-audio permissions when they update.
+if ! security find-identity -p codesigning | grep -q '"UniBuds Signing"'; then
+    echo "The \"UniBuds Signing\" certificate isn't in the keychain; releases must be signed with it." >&2
+    exit 1
+fi
+
 scripts/build-app.sh
+if ! codesign -dr - build/UniBuds.noindex/UniBuds.app 2>&1 | grep -q 'certificate leaf'; then
+    echo "The build isn't signed with the UniBuds certificate." >&2
+    exit 1
+fi
 rm -f "$ZIP" "$LEGACY_ZIP"
 ditto -c -k --keepParent build/UniBuds.noindex/UniBuds.app "$ZIP"
 legacy=$(mktemp -d)

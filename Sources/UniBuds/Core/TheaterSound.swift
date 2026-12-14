@@ -92,6 +92,9 @@ final class TheaterSound: ObservableObject {
     private var watchdog: Timer?
     private var lastCallbacks: UInt64 = 0
     private var stalls = 0
+    /// Watchdog ticks in a row where other apps were playing but no audio reached the tap.
+    private var unheardTicks = 0
+    private var loggedLayout = false
 
     private init() {
         isEnabled = UserDefaults.standard.bool(forKey: "theaterSoundEnabled")
@@ -219,7 +222,14 @@ final class TheaterSound: ObservableObject {
         }
         startWatchdog()
         updateMotion()
-        connectionLog.info("theater sound on \(outputUID, privacy: .public) at \(sampleRate) Hz")
+        unheardTicks = 0
+        loggedLayout = false
+        var format = AudioStreamBasicDescription()
+        var formatSize = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
+        var formatAddress = Self.address(kAudioTapPropertyFormat)
+        AudioObjectGetPropertyData(tapID, &formatAddress, 0, nil, &formatSize, &format)
+        let system = ProcessInfo.processInfo.operatingSystemVersionString
+        connectionLog.info("theater sound on \(outputUID, privacy: .public) at \(sampleRate) Hz; tap \(format.mSampleRate) Hz × \(format.mChannelsPerFrame) ch, flags \(format.mFormatFlags); \(system, privacy: .public)")
     }
 
     /// If the audio callbacks stop arriving, the tap may be muting the Mac with nothing
@@ -233,6 +243,7 @@ final class TheaterSound: ObservableObject {
                 defer { self.lastCallbacks = count }
                 if count != self.lastCallbacks {
                     self.stalls = 0
+                    self.checkHealth(renderer)
                     return
                 }
                 self.stalls += 1
@@ -245,6 +256,61 @@ final class TheaterSound: ObservableObject {
                     self.restart()
                 }
             }
+        }
+    }
+
+    /// Makes sure Spatial Sound never leaves the Mac silent. If other apps have been
+    /// playing for ~8 s and not one non-silent sample reached the tap, macOS isn't
+    /// sharing the audio (permission): switch off so the sound comes back, and say why.
+    /// If the spatial engine itself renders silence, the renderer already plays the
+    /// plain signal; switch off and say so.
+    private func checkHealth(_ renderer: SpatialRenderer) {
+        if !loggedLayout, renderer.callbacks.pointee > 50 {
+            loggedLayout = true
+            connectionLog.info("theater sound input: \(renderer.inputLayout[0]) buffers, \(renderer.inputLayout[1]) channels in the last, heard audio: \(renderer.heardInput.pointee)")
+        }
+        if renderer.renderBroken.pointee {
+            connectionLog.error("theater sound: spatial engine rendered silence; switching off")
+            isEnabled = false
+            problem = "Spatial Sound can't run with this Mac's audio setup, so it was turned off and normal sound is playing."
+            return
+        }
+        guard !renderer.heardInput.pointee else {
+            unheardTicks = 0
+            return
+        }
+        guard #available(macOS 14.2, *), Self.otherAppIsPlaying() else { return }
+        unheardTicks += 1
+        connectionLog.error("theater sound: apps are playing but the tap is silent (\(self.unheardTicks))")
+        if unheardTicks >= 4 {
+            unheardTicks = 0
+            isEnabled = false
+            needsPermission = true
+            problem = "macOS isn't sharing your Mac's sound with UniBuds, so Spatial Sound was turned off. Allow UniBuds under Privacy & Security → Screen & System Audio Recording (System Audio Recording Only), then turn it on again."
+        }
+    }
+
+    /// Whether any other process is sending audio to an output right now.
+    @available(macOS 14.2, *)
+    private static func otherAppIsPlaying() -> Bool {
+        var address = address(kAudioHardwarePropertyProcessObjectList)
+        let system = AudioObjectID(kAudioObjectSystemObject)
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(system, &address, 0, nil, &size) == noErr else { return false }
+        var processes = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
+        guard AudioObjectGetPropertyData(system, &address, 0, nil, &size, &processes) == noErr else { return false }
+        let ownPID = getpid()
+        return processes.contains { process in
+            var pid: pid_t = 0
+            var pidSize = UInt32(MemoryLayout<pid_t>.size)
+            var pidAddress = Self.address(kAudioProcessPropertyPID)
+            AudioObjectGetPropertyData(process, &pidAddress, 0, nil, &pidSize, &pid)
+            guard pid != ownPID else { return false }
+            var running: UInt32 = 0
+            var runningSize = UInt32(MemoryLayout<UInt32>.size)
+            var runningAddress = Self.address(kAudioProcessPropertyIsRunningOutput)
+            AudioObjectGetPropertyData(process, &runningAddress, 0, nil, &runningSize, &running)
+            return running != 0
         }
     }
 
